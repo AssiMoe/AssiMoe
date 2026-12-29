@@ -1,5 +1,5 @@
 CornHub.Config = {
-    PlayerURL = "https://assimoe.github.io/AssiMoe/cornhub/host/player.html",
+    PlayerURL = "https://assimoe.de/cornhub/player.html",
     ChatCommand = "!cornhub",
     ViewCooldown = 600,
     Categories = { "butter", "caramel", "slowmo", "microwave", "cinema", "xxl" },
