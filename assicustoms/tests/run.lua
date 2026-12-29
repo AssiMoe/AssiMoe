@@ -391,6 +391,69 @@ customer:SetActiveCar(nil, nil)
 advance(1)
 G.Entity.SetActiveCar, sv.OCarDealer = nil, nil
 
+sv.hook.Run("InitPostEntity")
+eq(sv.WCD, nil, "ohne William's bleibt der Adapter inaktiv")
+local function red(ent) ent:SetColor({ r = 200, g = 0, b = 0, a = 255 }) end
+local function williams(id)
+    local ent = simfphys()
+    ent.WCD_GetId = function() return id end
+    return ent
+end
+sv.WCD = { calls = 0 }
+function sv.WCD:ApplySpecifics(ent) red(ent) return "angewendet" end
+function sv.WCD:PostSpawnedVehicle(ply, ent, customize, isEnt)
+    self.calls = self.calls + 1
+    self.last = { ply, ent, customize, isEnt }
+    red(ent)
+    return "fertig"
+end
+sv.hook.Run("InitPostEntity")
+AC.SaveTuning(customer.sid, "wcd:7", "color", 255)
+AC.SaveTuning(customer.sid, "wcd:7", "engine", 1)
+local wcar = williams(7)
+eq(sv.WCD:PostSpawnedVehicle(customer, wcar, false, true), "fertig", "William's Rückgabe bleibt")
+eq(sv.WCD.last[4], true, "William's Parameter bleiben")
+advance(1)
+eq(wcar.color.b, 255, "William's Farbe nach Ausparken")
+near(wcar:GetMaxTorque(), 220, "William's Motor nach Ausparken")
+eq(AC.VehicleId(wcar, customer), "wcd:7", "William's Fahrzeug-ID")
+eq(sv.WCD:ApplySpecifics(wcar), "angewendet", "William's Werte bleiben")
+eq(wcar.color.r, 200, "William's setzt eigene Farbe")
+advance(1)
+eq(wcar.color.b, 255, "Tuning folgt auf William's Werte")
+near(wcar:GetMaxTorque(), 220, "William's Leistung stapelt sich nicht")
+local other = williams(8)
+sv.WCD:PostSpawnedVehicle(customer, other)
+advance(1)
+eq(other.color.r, 200, "William's anderes Fahrzeug bleibt unverändert")
+function sv.WCD:PostSpawnedVehicle(_, ent) self.svmod = true red(ent) end
+sv.hook.Run("SV_Enabled")
+advance(1)
+wcar = williams(7)
+sv.WCD:PostSpawnedVehicle(customer, wcar)
+advance(1)
+eq(sv.WCD.svmod, true, "SVMod-Funktion läuft weiter")
+eq(wcar.color.b, 255, "William's mit SVMod")
+local post, specifics = sv.WCD.PostSpawnedVehicle, sv.WCD.ApplySpecifics
+sv.hook.Run("SV_Enabled")
+advance(1)
+eq(sv.WCD.PostSpawnedVehicle, post, "William's Ausparken nur einmal eingehängt")
+eq(sv.WCD.ApplySpecifics, specifics, "William's Werte nur einmal eingehängt")
+sv.WCD = nil
+
+AC.SaveTuning(customer.sid, "simfphys:sim_jeep", "color", 255)
+local dealer = simfphys()
+dealer.creator = nil
+local doorOwner
+function dealer:getDoorOwner() return doorOwner end
+sv.hook.Run("OnEntityCreated", dealer)
+advance(3)
+eq(dealer.color.b, 255, "Serienfarbe ohne Besitzer")
+eq(dealer.color.r, 255, "ohne Besitzer kein Tuning")
+doorOwner = customer
+advance(2)
+eq(dealer.color.r, 0, "Tuning sobald der DarkRP-Besitzer feststeht")
+
 local api = glide(customer)
 eq(AC.VehicleSpawned(customer, api, 77), true, "öffentliche Funktion")
 AC.SaveTuning(customer.sid, "77", "color", 255)

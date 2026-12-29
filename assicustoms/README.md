@@ -18,7 +18,8 @@ Fahrzeug-Tuning als Rollenspiel-Auftrag für Garry's Mod. DarkRP ist optional, o
 | Garage | Fahrzeug-ID |
 |---|---|
 | ONX's Car Dealer | Fahrzeugname aus ONX |
-| alle anderen | Basis und Modell |
+| William's Car Dealer | Fahrzeug-ID aus WCD, auch mit SVMod |
+| alle anderen, auch Realistic Car Dealer | Basis und Modell |
 
 ## Einrichten
 
