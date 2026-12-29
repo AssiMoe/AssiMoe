@@ -150,7 +150,7 @@ function AC.Options(ent)
     add({ key = "color", cat = "paint", kind = "color", cur = AC.ToInt(ent:GetColor()) }, "color")
 
     if ent:SkinCount() > 1 then
-        add({ key = "skin", cat = "skin", kind = "choice", n = ent:SkinCount(), cur = ent:GetSkin() }, "skin")
+        add({ key = "skin", cat = "paint", kind = "choice", n = ent:SkinCount(), cur = ent:GetSkin() }, "skin")
     end
 
     for _, group in ipairs(ent:GetBodyGroups()) do

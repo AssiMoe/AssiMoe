@@ -8,7 +8,22 @@ local preview
 local camera
 local progress
 
-surface.CreateFont("AssiCustoms_Label", { font = "Roboto", size = 18, weight = 700, extended = true })
+function AC.Scale()
+    return math.Clamp(ScrH() / 1080, 0.7, 2.5)
+end
+
+function AC.Font(name, size)
+    surface.CreateFont(name, {
+        font = system.IsWindows() and "Barlow Medium" or "Barlow-Medium.ttf",
+        size = math.floor(math.Clamp(size * AC.Scale(), 4, 255)),
+        weight = 500,
+        extended = true
+    })
+    surface.SetFont(name)
+end
+
+AC.Font("AssiCustoms_Text", 24)
+hook.Add("OnScreenSizeChanged", "AssiCustoms_Font", function() AC.Font("AssiCustoms_Text", 24) end)
 
 timer.Create("AssiCustoms_NeonScan", 1, 0, function()
     lit = {}
@@ -112,16 +127,17 @@ hook.Add("HUDPaint", "AssiCustoms_Progress", function()
         return
     end
 
-    local w, h = 420, 46
+    local scale = AC.Scale()
+    local w, h, pad = 520 * scale, 72 * scale, 24 * scale
     local x, y = (ScrW() - w) / 2, ScrH() * 0.93 - h
-    surface.SetDrawColor(0, 0, 0, 235)
+    surface.SetDrawColor(24, 24, 24, 240)
     surface.DrawRect(x, y, w, h)
-    surface.SetDrawColor(60, 60, 60)
-    surface.DrawOutlinedRect(x, y, w, h)
-    surface.SetDrawColor(28, 105, 212)
-    surface.DrawRect(x, y + h - 6, w * fraction, 6)
-    draw.SimpleText(string.upper(progress.label), "AssiCustoms_Label", x + 14, y + 19, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-    draw.SimpleText(math.floor(fraction * 100) .. " %", "AssiCustoms_Label", x + w - 14, y + 19, color_white, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+    surface.SetDrawColor(74, 74, 74)
+    surface.DrawRect(x, y + h - 5 * scale, w, 5 * scale)
+    surface.SetDrawColor(218, 41, 28)
+    surface.DrawRect(x, y + h - 5 * scale, w * fraction, 5 * scale)
+    draw.SimpleText(progress.label, "AssiCustoms_Text", x + pad, y + h / 2 - 2, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    draw.SimpleText(math.floor(fraction * 100) .. " %", "AssiCustoms_Text", x + w - pad, y + h / 2 - 2, color_white, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 end)
 
 net.Receive("AssiCustoms_Anim", function()

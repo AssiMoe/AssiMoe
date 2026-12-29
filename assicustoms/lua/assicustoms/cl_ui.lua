@@ -2,6 +2,7 @@ local AC = AssiCustoms
 
 local root, html
 local mode, payload
+local shade = Material("vgui/gradient-d")
 
 function AC.L(key, ...)
     return AC.Phrase(GetConVar("gmod_language"):GetString() == "de" and "de" or "en", key, ...)
@@ -45,7 +46,7 @@ local bridge = {
     ready = function()
         if ready then return end
         ready = true
-        run("init", { lang = dictionary(), money = currency(), scale = math.Clamp(ScrH() / 1080, 0.7, 2.5), mode = mode, data = payload })
+        run("init", { lang = dictionary(), money = currency(), perf = AC.Perf, scale = AC.Scale(), mode = mode, data = payload })
     end,
     preview = function(data)
         if isstring(data.key) and isnumber(data.value) then AC.SetPreview(data.key, data.value) end
@@ -61,8 +62,29 @@ local function onMessage(action, json)
     timer.Simple(0, function() handler(util.JSONToTable(json) or {}) end)
 end
 
-local function buildCatalog()
-    root.Paint = function() end
+local function buildCatalog(data)
+    local scale = AC.Scale()
+    local panel = math.Clamp(ScrW() * 0.28, 420, 900)
+    local left, room = 64 * scale, ScrW() - panel - 128 * scale
+    local by = AC.L("ui_catalog") .. " " .. AC.L("ui_by") .. " " .. data.tuner
+
+    AC.Font("AssiCustoms_Title", 104)
+    local width, height = surface.GetTextSize(data.name)
+    if width > room then
+        AC.Font("AssiCustoms_Title", 104 * room / width)
+        width, height = surface.GetTextSize(data.name)
+    end
+
+    root.Paint = function(_, w, h)
+        surface.SetMaterial(shade)
+        surface.SetDrawColor(0, 0, 0, 230)
+        surface.DrawTexturedRect(0, h * 0.6, w, h * 0.4)
+        local y = h - 56 * scale
+        draw.SimpleText(AC.L("ui_drag"), "AssiCustoms_Text", left, y, Color(200, 200, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
+        y = y - 40 * scale
+        draw.SimpleText(data.name, "AssiCustoms_Title", left, y, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
+        draw.SimpleText(by, "AssiCustoms_Text", left, y - height, Color(200, 200, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_BOTTOM)
+    end
     root:SetCursor("sizeall")
     root.OnMousePressed = function(self)
         self.dragX, self.dragY = self:CursorPos()
@@ -81,12 +103,12 @@ local function buildCatalog()
         AC.ZoomCamera(delta)
     end
     html:Dock(RIGHT)
-    html:SetWide(math.Clamp(ScrW() * 0.28, 420, 900))
+    html:SetWide(panel)
 end
 
 local function buildMenu()
     root.Paint = function(_, w, h)
-        surface.SetDrawColor(0, 0, 0, 170)
+        surface.SetDrawColor(0, 0, 0, 190)
         surface.DrawRect(0, 0, w, h)
     end
     html:SetSize(math.min(ScrW() * 0.92, ScrH() * 1.35), ScrH() * 0.8)
@@ -102,7 +124,7 @@ local function open(newMode, data)
     root:MakePopup()
 
     html = vgui.Create("DHTML", root)
-    if mode == "catalog" then buildCatalog() else buildMenu() end
+    if mode == "catalog" then buildCatalog(data) else buildMenu() end
     html:AddFunction("assi", "send", onMessage)
     html.OnDocumentReady = function(self)
         self:AddFunction("assi", "send", onMessage)

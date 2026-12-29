@@ -65,6 +65,10 @@ if AssiCustoms then AssiCustoms.VehicleSpawned(ply, ent, fahrzeugId) end
 | `AssiCustoms_TuningApplied(ent, ply, cfg)` | gespeichertes Tuning wurde angewendet |
 | `AssiCustoms_PartInstalled(ent, kunde, tuner, key, value)` | ein Teil wurde eingebaut |
 
+## Design
+
+Oberfläche nach der Vorlage `ferrari` aus [awesome-design-md](https://github.com/VoltAgent/awesome-design-md), ohne Logos oder Marken. Schrift: Barlow, Copyright 2017 The Barlow Project Authors, [SIL Open Font License 1.1](http://scripts.sil.org/OFL), auf lateinische Zeichen gekürzt.
+
 ## Test
 
 ```bash

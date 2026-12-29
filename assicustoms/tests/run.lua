@@ -614,10 +614,15 @@ clients[customer] = G.boot("cl", root, { darkrp = true, deliver = function(messa
     sv.receive(message, customer)
 end })
 local cl = clients[customer]
+third.PrintName = string.rep("W", 40)
 send(tuner, "offer", { ent = third.index })
 cl.bridge("ready", "{}")
 advance(1)
 assert(cl.js[1]:find("^AC.init%("), "Katalog in der Oberfläche")
+assert(cl.js[1]:find('"perf":{', 1, true), "Leistungswerte in der Oberfläche")
+cl.root:Paint(1920, 1080)
+assert(cl.texts[third.PrintName], "Fahrzeugname im Bild")
+eq(cl.fonts.AssiCustoms_Title, 81, "langer Fahrzeugname passt neben den Katalog")
 local red = third.color.r
 cl.bridge("preview", '{"key":"color","value":255}')
 cl.bridge("preview", '{"key":"neon","value":255}')
@@ -637,6 +642,7 @@ assert(cl.js[#cl.js]:find('"own"', 1, true), "Mein Auftrag in der Oberfläche")
 send(tuner, "accept", { id = AC.OrderOf("customer", customer).id })
 send(tuner, "install", { id = AC.OrderOf("customer", customer).id, key = "neon" })
 cl.hook.Run("HUDPaint")
+assert(cl.texts["0 %"], "Fortschritt in Prozent")
 advance(3)
 eq(third:GetNWInt("AssiNeon", -1), 255, "Neon eingebaut")
 clients[customer] = nil

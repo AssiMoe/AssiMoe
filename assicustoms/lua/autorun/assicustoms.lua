@@ -2,6 +2,8 @@ AssiCustoms = AssiCustoms or {}
 
 local root = "assicustoms/"
 
+if SERVER then resource.AddSingleFile("resource/fonts/Barlow-Medium.ttf") end
+
 local function add(path, realm)
     if SERVER and realm ~= "sv" then AddCSLuaFile(path) end
     if realm == "sh" or (realm == "sv" and SERVER) or (realm == "cl" and CLIENT) then include(path) end
@@ -23,6 +25,7 @@ add(root .. "sv_orders.lua", "sv")
 add(root .. "sv_net.lua", "sv")
 addDir("garages", "sv")
 addDir("extras", "sv")
+add(root .. "cl_font.lua", "cl")
 add(root .. "cl_html.lua", "cl")
 add(root .. "cl_world.lua", "cl")
 add(root .. "cl_ui.lua", "cl")

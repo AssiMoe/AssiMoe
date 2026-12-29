@@ -289,6 +289,7 @@ function G.boot(realm, root, options)
     }
     env.lists = {}
     env.list = { GetForEdit = function(name) return env.lists[name] or {} end }
+    env.resource = { AddSingleFile = function(path) assert(io.open(root .. "/" .. path)):close() end }
     env.FindMetaTable = function() return E end
     env.scripted_ents = { IsBasedOn = function(name, base) return name:find("^wac_pl_") ~= nil and base == "wac_pl_base" end }
 
@@ -321,9 +322,14 @@ function G.boot(realm, root, options)
         function panel:AddFunction(_, _, fn) env.bridge = fn end
         function panel:QueueJavascript(js) env.js[#env.js + 1] = js end
         env.js = {}
-        env.vgui = { Create = function() return setmetatable({ gone = false }, panel) end }
-        env.surface = setmetatable({}, { __index = function() return function() end end })
-        env.draw = { SimpleText = function() end }
+        env.vgui = { Create = function(class)
+            local new = setmetatable({ gone = false }, panel)
+            if class == "EditablePanel" then env.root = new end
+            return new
+        end }
+        env.fonts, env.texts = {}, {}
+        env.surface = setmetatable({ GetTextSize = function(text) return #text * 40, 90 end, CreateFont = function(name, font) env.fonts[name] = font.size end }, { __index = function() return function() end end })
+        env.draw = { SimpleText = function(text) env.texts[text] = true end }
         env.GetConVar = function() return { GetString = function() return "de" end } end
         env.ScrW, env.ScrH = function() return 1920 end, function() return 1080 end
         env.EyePos = function() return vec() end
@@ -331,6 +337,8 @@ function G.boot(realm, root, options)
         env.EffectData = function() return { SetOrigin = function() end } end
         env.notification = { AddLegacy = function(text) env.notice = text end }
         env.concommand = { Add = function() end }
+        env.Material = function() end
+        env.system = { IsWindows = function() return true end }
         env.language = { GetPhrase = function(s) return s end }
     end
 
