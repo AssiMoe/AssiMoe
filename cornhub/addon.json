@@ -1,0 +1,10 @@
+{
+    "title": "CornHub",
+    "type": "weapon",
+    "tags": [ "fun", "movie" ],
+    "ignore": [
+        "host/*",
+        "tools/*",
+        "workshop/*"
+    ]
+}

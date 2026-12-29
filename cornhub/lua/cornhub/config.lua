@@ -1,0 +1,32 @@
+CornHub.Config = {
+    PlayerURL = "https://assimoe.github.io/AssiMoe/cornhub/host/player.html",
+    ChatCommand = "!cornhub",
+    ViewCooldown = 600,
+    Categories = { "butter", "caramel", "slowmo", "microwave", "cinema", "xxl" },
+    Videos = {
+        { id = "FSZd33awqQk", cat = "slowmo", duration = 138, title = "Popping Popcorn at 30,000 FPS in Ultra Slow Motion" },
+        { id = "qkfSCrkPH6o", cat = "butter", duration = 322, title = "How to Pop Popcorn on the Stovetop" },
+        { id = "Kgy4aNiwJ88", cat = "microwave", duration = 127, title = "popcorn popping in a microwave" },
+        { id = "aTJP8kqidh4", cat = "xxl", duration = 156, title = "Biggest Kettle Corn Machine in the WORLD! Mad Max 320qt Monster Machine BACK ON THE MARKET" },
+        { id = "AicHEqnIpS8", cat = "caramel", duration = 205, title = "Homemade Caramel Popcorn Recipe" },
+        { id = "edK-QzLnQSg", cat = "cinema", duration = 368, title = "Movie theatre popcorn machine" },
+        { id = "DDigjlBlSY8", cat = "slowmo", duration = 104, title = "Popping Popcorn at 15,000 FPS Ultra Slow Motion - [ Super Macro ]" },
+        { id = "-JrJ5Orj_-I", cat = "butter", duration = 277, title = "How to Make Popcorn on the Stove (without burning it)" },
+        { id = "YHvfN_QUgMI", cat = "microwave", duration = 66, title = "Quinn Popcorn - Inside Out Microwave Popcorn Bag" },
+        { id = "mIr_qD7e3FM", cat = "xxl", duration = 87, title = "how to make a Monster kettle corn batch with Greg W. Sweet & Case Sweerus" },
+        { id = "JvrtU7AQtYs", cat = "caramel", duration = 163, title = "Caramel popcorn without butter in pan in minutes" },
+        { id = "ovQmUFneUNE", cat = "cinema", duration = 99, title = "Best Automatic Stirring Electric Popcorn Maker? 🍿 Make Movie Theater Popcorn at Home!" },
+        { id = "PRZabd7dsJk", cat = "slowmo", duration = 140, title = "Popping Popcorn at 40,000 FPS in Ultra Slow Motion" },
+        { id = "QJti8FpyZjI", cat = "butter", duration = 392, title = "Crisp, Burnt-free Stovetop Popcorn" },
+        { id = "fSVxgMUHGTc", cat = "microwave", duration = 18, title = "My popcorn explodes in Microwave" },
+        { id = "k67i7uiiIhc", cat = "xxl", duration = 407, title = "Kettle Corn Monster Popper Greg w Sweet K" },
+        { id = "i_0wS3Y4UHg", cat = "caramel", duration = 558, title = "Homemade Caramel Popcorn using frying pan" },
+        { id = "YcoMZMr2o10", cat = "cinema", duration = 60, title = "West Bend Theater Crazy Hot Oil Popcorn Machine" },
+        { id = "-1_ViBGFr6w", cat = "slowmo", duration = 571, title = "Explosive Popcorn Maker at 10,000FPS - The Slow Mo Guys" },
+        { id = "aHG4e_R8e04", cat = "butter", duration = 206, title = "No Fail Stovetop Popcorn" },
+        { id = "o4NrHiWR3EI", cat = "microwave", duration = 614, title = "How To Pop Popcorn In A Brown Bag In The Microwave | Genely’s Kitchen" },
+        { id = "JNxGQQuxUwQ", cat = "xxl", duration = 12, title = "Full kettle of popcorn!" },
+        { id = "8CEcVI62SLE", cat = "caramel", duration = 359, title = "CARAMEL POPCORN recipe ( with tips to prevent burning the caramel )" },
+        { id = "r1M2gQqHI3A", cat = "cinema", duration = 558, title = "How to make movie theater popcorn!" }
+    }
+}
