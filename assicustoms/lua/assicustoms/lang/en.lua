@@ -86,6 +86,7 @@ AssiCustoms.Lang.en = {
     err_option = "This choice is not possible for the vehicle.",
     err_price = "Prices have changed. Please choose again.",
     err_money = "You do not have enough money.",
+    err_install = "Installation failed. The part stays open and is refunded on cancellation.",
     err_database = "Database error. Please tell an admin.",
     err_taken = "The order is taken or you already have one.",
     err_open_parts = "Some parts are still open.",

@@ -86,6 +86,7 @@ AssiCustoms.Lang.de = {
     err_option = "Diese Auswahl ist für das Fahrzeug nicht möglich.",
     err_price = "Die Preise haben sich geändert. Bitte neu auswählen.",
     err_money = "Du hast nicht genug Geld.",
+    err_install = "Einbau fehlgeschlagen. Das Teil bleibt offen und wird bei Storno erstattet.",
     err_database = "Datenbankfehler. Bitte einem Admin melden.",
     err_taken = "Der Auftrag ist vergeben oder du hast schon einen.",
     err_open_parts = "Es sind noch Teile offen.",

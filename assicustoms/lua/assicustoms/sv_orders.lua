@@ -168,15 +168,22 @@ end
 
 local function finishInstall(order, item)
     stopInstall(order)
-    item.state = "done"
 
+    local before = order.ent.AssiCfg and order.ent.AssiCfg[item.key]
+    if not ProtectedCall(AC.Apply, order.ent, { [item.key] = item.value }) then
+        if order.ent.AssiCfg then order.ent.AssiCfg[item.key] = before end
+        AC.Notify(order.customer, "err_install", 1)
+        if order.tuner ~= order.customer then AC.Notify(order.tuner, "err_install", 1) end
+        return AC.PushAll()
+    end
+
+    item.state = "done"
     if not AC.SaveTuning(order.sid, AC.VehicleId(order.ent, order.customer), item.key, item.value) then
         AC.Notify(order.customer, "err_database", 1)
     end
     AC.SetEscrow(order.id, order.sid, sum(order, "paid"))
-    AC.Apply(order.ent, { [item.key] = item.value })
-    hook.Run("AssiCustoms_PartInstalled", order.ent, order.customer, order.tuner, item.key, item.value)
     AC.PushAll()
+    hook.Run("AssiCustoms_PartInstalled", order.ent, order.customer, order.tuner, item.key, item.value)
 end
 
 function AC.StartInstall(tuner, order, key)

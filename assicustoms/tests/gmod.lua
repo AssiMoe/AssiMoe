@@ -200,6 +200,9 @@ function G.boot(realm, root, options)
     env.IsValid = function(v) return v ~= nil and v.IsValid ~= nil and v:IsValid() end
     env.CurTime = function() return G.now end
     env.MsgN = function(...) env.log = table.concat({ ... }) end
+    env.printed = {}
+    env.MsgN = function(text) env.printed[#env.printed + 1] = text end
+    env.ProtectedCall = function(fn, ...) return (pcall(fn, ...)) end
     env.ErrorNoHalt = function(text) error(text) end
     env.AddCSLuaFile = function(path) assert(io.open(root .. "/lua/" .. path)):close() end
     env.include = function(path) return setfenv(assert(loadfile(root .. "/lua/" .. path)), env)() end

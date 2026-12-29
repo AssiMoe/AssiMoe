@@ -609,6 +609,39 @@ sv.hook.Run("VC_postVehicleInit", dated)
 advance(1)
 eq(AC.FindOption(AC.Options(dated), "tank"), nil, "alte VCMod-Version ohne Tank")
 
+local function crash() error("attempt to index local 'object' (a number value)") end
+for _ = 1, 2 do
+    local faulty = source()
+    function faulty:VC_fuelGetMax() return 60 end
+    faulty.VC_fuelSetMax = crash
+    faulty.AssiCfg = { tank = 1 }
+    sv.hook.Run("VC_postVehicleInit", faulty)
+    advance(1)
+    eq(AC.FindOption(AC.Options(faulty), "tank"), nil, "defektes VC_fuelSetMax wird nicht verkauft")
+    AC.Apply(faulty, { tank = 1, engine = 1 })
+end
+eq(#sv.printed, 1, "Hinweis in der Konsole nur einmal")
+
+local late = vcmod(source(), 60)
+late.creator = customer
+local wallet = customer.money
+order(customer, late, tuner, { { k = "tank", v = 1 }, { k = "engine", v = 1 } }, 800 + 2500)
+job = AC.OrderOf("customer", customer)
+send(tuner, "accept", { id = job.id })
+late.VC_fuelSetMax = crash
+send(tuner, "install", { id = job.id, key = "tank" })
+advance(3)
+eq(job.items[1].state, "paid", "gescheiterter Einbau bleibt offen")
+eq(job.busy, nil, "gescheiterter Einbau blockiert nicht")
+eq(late.AssiCfg.tank, nil, "gescheiterter Einbau zählt nicht als verbaut")
+eq(lastNote(customer), "err_install", "Kunde erfährt vom Fehler")
+eq(lastNote(tuner), "err_install", "Tuner erfährt vom Fehler")
+send(tuner, "install", { id = job.id, key = "engine" })
+advance(3)
+eq(job.items[2].state, "done", "anderes Teil geht trotzdem")
+send(tuner, "cancel", { id = job.id })
+eq(customer.money, wallet - 2500, "gescheitertes Teil wird erstattet")
+
 AC.SaveTuning(customer.sid, "simfphys:sim_jeep", "color", 255)
 local dealer = simfphys()
 dealer.creator = nil

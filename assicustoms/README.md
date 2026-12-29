@@ -22,7 +22,7 @@ Fahrzeug-Tuning als Rollenspiel-Auftrag für Garry's Mod. DarkRP ist optional, o
 | Zusatz | Weitere Optionen für Source-Fahrzeuge |
 |---|---|
 | SVMod | größerer Tank (höchstens 300 Liter, nur bei aktivem Verbrauch), verstärkte Karosserie |
-| VCMod Main ab 1.7823 | größerer Tank |
+| VCMod Main ab 1.7823 | größerer Tank, nur wenn `VC_fuelSetMax` in der installierten Version fehlerfrei läuft |
 
 | Garage | Fahrzeug-ID |
 |---|---|

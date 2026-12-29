@@ -71,13 +71,24 @@ function AC.ApplyExtras(ent)
     end
 end
 
+local reported = {}
+
+local function works(ent, api, stock)
+    if pcall(ent[api.setMax], ent, stock) then return true end
+    if not reported[api.setMax] then
+        reported[api.setMax] = true
+        MsgN("[AssiCustoms] " .. api.setMax .. " löst im fremden Addon einen Fehler aus. Die Option wird deshalb nicht angeboten.")
+    end
+    return false
+end
+
 function AC.AddExtras(ent, list)
     timer.Simple(0, function()
         if not IsValid(ent) then return end
         ent.AssiExtras = ent.AssiExtras or {}
         for key, api in pairs(list) do
             local stock = ent[api.setMax] and ent[api.max](ent) or 0
-            if stock > 0 and not ent.AssiExtras[key] then
+            if stock > 0 and not ent.AssiExtras[key] and works(ent, api, stock) then
                 ent.AssiExtras[key] = { api = api, stock = stock }
             end
         end
