@@ -6,8 +6,8 @@ var CH = (function () {
     var SORTS = ['new', 'popular', 'top'];
     var config = { text: {}, cats: [], langs: [], lang: 'en', player: '', intro: true };
     var videos = [], incoming = [], loaded = false, admin = false;
-    var page = 'home', cat = '', sort = 'new', current = '', editing = '';
-    var introTimers = [], toastTimer = 0, joke = 0;
+    var page = 'home', cat = '', sort = 'new', current = '', editing = '', formCat = '';
+    var introTimers = [], toastTimer = 0, previewTimer = 0, joke = 0;
 
     function $(id) { return document.getElementById(id); }
 
@@ -85,22 +85,62 @@ var CH = (function () {
     }
 
     function thumb(video) {
-        var image = el('img', { src: 'https://i.ytimg.com/vi/' + video.id + '/mqdefault.jpg', alt: '', loading: 'lazy' });
-        image.addEventListener('error', function () { image.hidden = true; });
-        return el('span', { 'class': 'thumb' }, [icon('bag'), image, el('span', { 'class': 'time', text: clock(video.duration) })]);
+        var base = 'https://i.ytimg.com/vi/' + video.id + '/mq';
+        var image = el('img', { src: base + 'default.jpg', alt: '', loading: 'lazy' });
+        var node = el('span', { 'class': 'thumb' }, [icon('bag'), image, el('span', { 'class': 'time', text: clock(video.duration) })]);
+        var frame = 0;
+        image.addEventListener('error', function () {
+            if (frame) node.stop();
+            else image.hidden = true;
+        });
+        node.start = function () {
+            clearInterval(previewTimer);
+            previewTimer = setInterval(function () {
+                if (!image.isConnected || image.hidden) {
+                    clearInterval(previewTimer);
+                    return;
+                }
+                frame = frame % 3 + 1;
+                image.src = base + frame + '.jpg';
+            }, 600);
+        };
+        node.stop = function () {
+            clearInterval(previewTimer);
+            frame = 0;
+            image.src = base + 'default.jpg';
+        };
+        return node;
     }
 
-    function card(video) {
-        return el('button', { 'class': 'card', click: function () { watch(video.id); } }, [
-            thumb(video),
-            el('span', { 'class': 'info' }, [
-                el('span', { 'class': 'title', text: video.title }),
-                el('span', { 'class': 'meta' }, [
-                    stat('eye', number(video.views), t('views')),
-                    stat('up', percent(video), t('rating'), rating(video) >= 0 ? 'good' : '')
-                ])
-            ])
+    function markHeart(node, video) {
+        var label = t(video.fav ? 'fav_remove' : 'fav_add');
+        node.setAttribute('aria-pressed', String(video.fav === 1));
+        node.setAttribute('aria-label', label);
+        node.title = label;
+    }
+
+    function card(video, index) {
+        var image = thumb(video);
+        var heart = el('button', { 'class': 'heart', click: function () {
+            send('fav', video.id, video.fav ? 0 : 1);
+        } }, [icon('heart')]);
+        var stats = [stat('eye', number(video.views), t('views'))];
+        if (!cat) stats.push(el('span', { text: t('cat_' + video.cat) }));
+        if (rating(video) >= 0) stats.push(stat('up', percent(video), t('rating'), 'good'));
+        markHeart(heart, video);
+        var node = el('div', { 'class': 'card', 'data-id': video.id, style: '--i: ' + Math.min(index, 15) }, [
+            image,
+            el('button', { 'class': 'open', text: video.title, click: function () { watch(video.id); } }),
+            el('span', { 'class': 'meta' }, stats),
+            heart
         ]);
+        node.addEventListener('mouseenter', image.start);
+        node.addEventListener('mouseleave', image.stop);
+        return node;
+    }
+
+    function ghost() {
+        return el('div', { 'class': 'card ghost', 'aria-hidden': 'true' }, [el('span', { 'class': 'thumb' }), el('i'), el('i')]);
     }
 
     function listed() {
@@ -117,55 +157,67 @@ var CH = (function () {
     }
 
     function renderNav() {
-        function item(key, target, category, extra) {
+        function item(key, target, category, count, extra) {
             var active = page === target && cat === category;
-            return el('button', { text: t(key), 'class': extra || null, 'aria-current': active ? 'page' : null, click: function () {
+            var node = el('button', { text: t(key), 'class': extra || null, 'aria-current': active ? 'page' : null, click: function () {
                 $('query').value = '';
                 go(target, category);
             } });
+            if (count) node.appendChild(el('small', { text: number(count) }));
+            return node;
+        }
+        function total(key, value) {
+            return videos.filter(function (video) { return video[key] === value; }).length;
         }
         var items = [item('home', 'home', '')];
-        config.cats.forEach(function (name) { items.push(item('cat_' + name, 'home', name)); });
-        items.push(item('favorites', 'favorites', '', 'push'));
+        config.cats.forEach(function (name) { items.push(item('cat_' + name, 'home', name, total('cat', name))); });
+        items.push(item('favorites', 'favorites', '', total('fav', 1), 'push'));
         if (admin) items.push(item('admin', 'admin', ''));
         fill('nav', items);
     }
 
     function renderList() {
-        var list = listed(), query = $('query').value.trim();
-        $('heading').textContent = query ? '"' + query + '"' : page === 'favorites' ? t('favorites') : cat ? t('cat_' + cat) : t('home');
-        $('joke').textContent = (config.text.jokes || [''])[joke];
+        var list = listed(), query = $('query').value.trim(), line = (config.text.jokes || [''])[joke];
+        var title = query ? '"' + query + '"' : page === 'favorites' ? t('favorites') : cat ? t('cat_' + cat) : '';
+        $('heading').textContent = !loaded ? t('loading') : title || line;
+        $('joke').textContent = loaded && title ? line : '';
         $('sort').setAttribute('aria-label', t('sort'));
         fill('sort', SORTS.map(function (name) {
             return el('button', { text: t('sort_' + name), 'aria-pressed': String(sort === name), click: function () {
                 sort = name;
                 renderList();
+                $('sort').children[SORTS.indexOf(name)].focus();
             } });
         }));
-        fill('grid', list.map(card));
-        $('empty').hidden = list.length > 0;
-        $('empty-text').textContent = !loaded ? t('loading') : page === 'favorites' && !query ? t('none_fav') : t('none');
+        fill('grid', loaded ? list.map(card) : Array.apply(null, Array(12)).map(ghost));
+        $('grid').setAttribute('aria-busy', String(!loaded));
+        $('empty').hidden = !loaded || list.length > 0;
+        $('empty-icon').setAttribute('href', page === 'favorites' && !query ? '#i-bag' : '#i-kernel');
+        $('empty-text').textContent = page === 'favorites' && !query ? t('none_fav') : t('none');
     }
 
     function renderPanel(video) {
         var score = rating(video);
-        var bar = el('b');
-        bar.style.width = Math.max(score, 0) + '%';
+        var focused = Array.prototype.indexOf.call($('panel').querySelectorAll('button'), document.activeElement);
+        var share = el('span');
+        share.style.width = Math.max(score, 0) + '%';
         $('watch-title').textContent = video.title;
         function vote(name, value, count) {
             return el('button', { 'class': 'btn', title: t(name), 'aria-label': t(name) + ': ' + count, 'aria-pressed': String(video.vote === value), click: function () {
+                if (value > 0 && video.vote !== value) burst(this);
                 send('vote', video.id, video.vote === value ? 0 : value);
             } }, [icon(value > 0 ? 'up' : 'down'), el('span', { text: number(count) })]);
         }
         fill('panel', [
+            el('button', { 'class': 'btn', text: t('cat_' + video.cat), click: function () { go('home', video.cat); } }),
             el('span', { 'class': 'count', text: t('views') + ': ' + number(video.views) }),
-            el('span', { 'class': 'score', text: t('rating') + ': ' + percent(video) }, [el('i', {}, [bar])]),
-            vote('like', 1, video.likes),
-            vote('dislike', -1, video.dislikes),
             el('button', { 'class': 'btn', 'aria-pressed': String(video.fav === 1), click: function () {
                 send('fav', video.id, video.fav ? 0 : 1);
-            } }, [icon('heart'), el('span', { text: t(video.fav ? 'fav_remove' : 'fav_add') })])
+            } }, [icon('heart'), el('span', { text: t(video.fav ? 'fav_remove' : 'fav_add') })]),
+            el('div', { 'class': 'votes' }, [vote('like', 1, video.likes), vote('dislike', -1, video.dislikes)]),
+            el('div', { 'class': 'score', text: t('rating') + ': ' }, [el('b', { text: percent(video) }), el('i', {}, [share])])
         ]);
+        if (focused >= 0) $('panel').querySelectorAll('button')[focused].focus();
     }
 
     function renderRelated(video) {
@@ -177,9 +229,13 @@ var CH = (function () {
     }
 
     function renderAdmin() {
-        var selected = $('f-cat').value;
-        fill('f-cat', config.cats.map(function (name) { return el('option', { value: name, text: t('cat_' + name) }); }));
-        if (selected) $('f-cat').value = selected;
+        formCat = formCat || config.cats[0];
+        fill('f-cat', config.cats.map(function (name) {
+            var input = el('input', { type: 'radio', name: 'cat', value: name });
+            input.checked = name === formCat;
+            input.addEventListener('change', function () { formCat = name; });
+            return el('label', {}, [input, el('span', { 'class': 'btn', text: t('cat_' + name) })]);
+        }));
         $('f-save').textContent = t(editing ? 'save' : 'add');
         $('f-link').readOnly = !!editing;
         $('f-cancel').hidden = !editing;
@@ -212,9 +268,9 @@ var CH = (function () {
         $('f-link').value = editing;
         $('f-title').value = video ? video.title : '';
         $('f-dur').value = video ? clock(video.duration) : '';
+        if (video) formCat = video.cat;
         renderAdmin();
         if (video) {
-            $('f-cat').value = video.cat;
             $('f-title').focus();
             window.scrollTo(0, 0);
         }
@@ -244,6 +300,9 @@ var CH = (function () {
         joke = Math.floor(Math.random() * (config.text.jokes || ['']).length);
         window.scrollTo(0, 0);
         render();
+        $('grid').classList.remove('fresh');
+        void $('grid').offsetWidth;
+        $('grid').classList.add('fresh');
     }
 
     function watch(id) {
@@ -259,27 +318,42 @@ var CH = (function () {
         send('view', id);
     }
 
+    function scatter(count, reach, out, place) {
+        for (var i = 0; i < count; i++) {
+            var bit = icon('pop');
+            var angle = Math.PI * 2 * (i + Math.random()) / count, distance = reach * Math.sqrt(0.08 + Math.random() * 0.92);
+            bit.setAttribute('class', 'bit');
+            bit.style.setProperty('--x', Math.cos(angle) * distance * 1.2 + 'vh');
+            bit.style.setProperty('--y', Math.sin(angle) * distance * 0.8 - reach / 6 + 'vh');
+            bit.style.setProperty('--r', Math.random() * 900 - 450 + 'deg');
+            bit.style.setProperty('--s', 0.4 + Math.random() * 1.6);
+            bit.style.setProperty('--out', out);
+            place(bit);
+        }
+    }
+
+    function burst(node) {
+        var box = node.getBoundingClientRect();
+        scatter(12, 18, 1.2, function (bit) {
+            bit.classList.add('burst');
+            bit.style.left = box.left + box.width / 2 + 'px';
+            bit.style.top = box.top + box.height / 2 + 'px';
+            document.body.appendChild(bit);
+            setTimeout(function () { bit.remove(); }, 900);
+        });
+    }
+
     function endIntro() {
         introTimers.forEach(clearTimeout);
         introTimers = [];
         $('intro').hidden = true;
-        document.querySelectorAll('.bit').forEach(function (bit) { bit.remove(); });
+        $('intro').querySelectorAll('.bit').forEach(function (bit) { bit.remove(); });
     }
 
     function playIntro() {
-        var box = $('intro');
         endIntro();
-        for (var i = 0; i < 40; i++) {
-            var bit = icon('pop');
-            var angle = Math.PI * 2 * i / 40, reach = 25 + Math.random() * 65;
-            bit.setAttribute('class', 'bit');
-            bit.style.setProperty('--x', Math.cos(angle) * reach * 1.2 + 'vh');
-            bit.style.setProperty('--y', Math.sin(angle) * reach * 0.8 - 15 + 'vh');
-            bit.style.setProperty('--r', Math.random() * 900 - 450 + 'deg');
-            bit.style.setProperty('--s', 0.6 + Math.random() * 1.4);
-            box.insertBefore(bit, $('slam'));
-        }
-        box.hidden = false;
+        scatter(40, 75, 3.5, function (bit) { $('intro').insertBefore(bit, $('slam')); });
+        $('intro').hidden = false;
         introTimers = [setTimeout(function () { send('pop'); }, 880), setTimeout(endIntro, 2500)];
     }
 
@@ -302,10 +376,10 @@ var CH = (function () {
             node.title = t(node.dataset.tip);
             node.setAttribute('aria-label', t(node.dataset.tip));
         });
-        fill('language', [el('option', { value: 'auto', text: t('auto') })].concat(config.langs.map(function (lang) {
-            return el('option', { value: lang.code, text: lang.name });
-        })));
-        $('language').value = config.choice;
+        fill('language', [{ code: 'auto', name: t('auto') }].concat(config.langs).map(function (lang) {
+            return el('button', { 'class': 'btn', text: lang.name, 'aria-pressed': String(lang.code === config.choice), click: function () { send('lang', lang.code); } });
+        }));
+        if ($('settings').open) $('language').querySelector('[aria-pressed="true"]').focus();
         $('intro-on').checked = config.intro;
         render();
     }
@@ -325,7 +399,6 @@ var CH = (function () {
     });
     $('settings-open').addEventListener('click', function () { $('settings').showModal(); });
     $('settings-close').addEventListener('click', function () { $('settings').close(); });
-    $('language').addEventListener('change', function () { send('lang', this.value); });
     $('intro-on').addEventListener('change', function () { send('intro', this.checked); });
     $('f-cancel').addEventListener('click', function () { edit(null); });
     $('form').addEventListener('submit', function (event) {
@@ -335,7 +408,7 @@ var CH = (function () {
             toast(t('n_invalid'));
             return;
         }
-        send('admin', editing ? 2 : 1, $('f-link').value.trim(), $('f-title').value.trim(), $('f-cat').value, duration);
+        send('admin', editing ? 2 : 1, $('f-link').value.trim(), $('f-title').value.trim(), formCat, duration);
     });
     $('intro').addEventListener('click', endIntro);
     document.addEventListener('keydown', function (event) {
@@ -371,7 +444,10 @@ var CH = (function () {
             var video = find(row.id);
             if (!video) return;
             Object.assign(video, clean(row));
+            renderNav();
             if (page === 'watch' && current === row.id) renderPanel(video);
+            if (page === 'favorites') renderList();
+            document.querySelectorAll('.card[data-id="' + video.id + '"] .heart').forEach(function (node) { markHeart(node, video); });
         },
         notice: function (key) {
             if (key === 'saved') edit(null);
