@@ -2,6 +2,24 @@
 
 Fahrzeug-Tuning als Rollenspiel-Auftrag für Garry's Mod. DarkRP ist optional, ohne DarkRP ist alles kostenlos.
 
+## Unterstützt
+
+| Basis | Optionen |
+|---|---|
+| Source (TDMCars, LW) | alles, Boote nur Farbe, Skin und Anbauteile |
+| Glide | alles, soweit das Fahrzeug es hat |
+| simfphys | alles |
+| LVS Autos und Motorräder | alles |
+| LVS Panzer | alles außer Anbauteilen |
+| LVS und LFS Flugzeuge, LVS Boote | Farbe, Skin, Anbauteile, Motor |
+| LVS und LFS Helikopter | Farbe, Skin, Motor |
+| LVS Anhänger | Farbe, Skin |
+
+| Garage | Fahrzeug-ID |
+|---|---|
+| ONX's Car Dealer | Fahrzeugname aus ONX |
+| alle anderen | Basis und Modell |
+
 ## Einrichten
 
 1. Ordner `assicustoms` nach `garrysmod/addons/` kopieren und den Server neu starten.

@@ -263,6 +263,134 @@ local boat = G.spawn({ class = "prop_vehicle_airboat", model = "models/airboat.m
 eq(#AC.Options(boat), 1, "Boot nur Farbe")
 eq(AC.Base(G.spawn({ class = "prop_vehicle_prisoner_pod", model = "seat.mdl" })), nil, "Sitze sind keine Fahrzeuge")
 
+local function accessors(ent, values)
+    for key in pairs(values) do
+        ent["Get" .. key] = function() return values[key] end
+        ent["Set" .. key] = function(_, value) values[key] = value end
+    end
+    return ent
+end
+
+local function simfphys(turbo)
+    return accessors(G.spawn({ class = "gmod_sent_vehicle_fphysics_base", model = "models/buggy.mdl", creator = customer,
+        groups = { { id = 1, name = "spoiler", num = 3 }, { id = 8, name = "lights", num = 2 } } }),
+        { Spawn_List = "sim_jeep", Lights_List = "jeep", MaxTorque = 200, BrakePower = 40, TurboCharged = turbo or false })
+end
+
+sv.lists.simfphys_vehicles = { sim_jeep = { Name = "HL2 Jeep" } }
+sv.lists.simfphys_lights = { jeep = { BodyGroups = { On = { 8, 0 }, Off = { 8, 1 } } } }
+local sim = simfphys()
+eq(AC.Base(sim).Name(sim), "HL2 Jeep", "simfphys Name")
+eq(AC.VehicleId(sim, customer), "simfphys:sim_jeep", "simfphys Fahrzeug-ID")
+assert(AC.FindOption(AC.Options(sim), "bg1"), "simfphys Anbauteil")
+eq(AC.FindOption(AC.Options(sim), "bg8"), nil, "simfphys Lichtgruppe ausgeblendet")
+AC.Apply(sim, { engine = 1 })
+AC.Apply(sim, { engine = 3, brakes = 1, turbo = 1 })
+near(sim:GetMaxTorque(), 260, "simfphys Motor")
+near(sim:GetBrakePower(), 46, "simfphys Bremsen")
+eq(sim:GetTurboCharged(), true, "simfphys Turbo")
+assert(AC.FindOption(AC.Options(sim), "turbo"), "simfphys Turbo ausbaubar")
+AC.Apply(sim, { turbo = 0 })
+eq(sim:GetTurboCharged(), false, "simfphys Turbo ausgebaut")
+local boosted = simfphys(true)
+eq(AC.FindOption(AC.Options(boosted), "turbo"), nil, "simfphys Serien-Turbo wird nicht verkauft")
+AC.Apply(boosted, { engine = 1 })
+eq(boosted:GetTurboCharged(), true, "simfphys Serien-Turbo bleibt")
+
+local function lvs(data, values)
+    values.lvsReady = values.lvsReady ~= false
+    data.LVS, data.class, data.creator = true, data.class or "lvs_wheeldrive_test", customer
+    data.model, data.groups = "models/lvs.mdl", { { id = 1, name = "teil", num = 3 } }
+    data.GetVehicleType = function() return data.type or "car" end
+    return accessors(G.spawn(data), values)
+end
+
+local function lvsCar(data)
+    data.EngineTorque, data.WheelBrakeForce, data.AllowTurbo = 350, 400, true
+    local ent = lvs(data, { Engine = G.spawn({ class = "lvs_wheeldrive_engine" }), Turbo = sv.NULL, lvsReady = data.ready })
+    function ent:AddTurboCharger()
+        self.OriginalTorque = self.OriginalTorque or self.EngineTorque
+        self.EngineTorque = self.EngineTorque + 50
+        local turbo = G.spawn({ class = "lvs_item_turbo" })
+        function turbo.Remove() turbo.removed = true self.EngineTorque = self.EngineTorque - 50 end
+        self:SetTurbo(turbo)
+        return turbo
+    end
+    return ent
+end
+
+local function keys(ent)
+    local list = {}
+    for i, option in ipairs(AC.Options(ent)) do list[i] = option.key end
+    return table.concat(list, " ")
+end
+
+local lcar = lvsCar({})
+eq(keys(lcar), "color bg1 neon engine brakes turbo", "LVS Auto")
+AC.Apply(lcar, { engine = 3 })
+near(lcar.EngineTorque, 455, "LVS Motor")
+AC.Apply(lcar, { turbo = 1, brakes = 1 })
+near(lcar.EngineTorque, 505, "LVS Motor und Turbo")
+near(lcar.WheelBrakeForce, 460, "LVS Bremsen")
+AC.Apply(lcar, { engine = 1 })
+near(lcar.EngineTorque, 435, "LVS Leistung stapelt sich nicht")
+assert(AC.FindOption(AC.Options(lcar), "turbo"), "LVS Turbo ausbaubar")
+AC.Apply(lcar, { turbo = 0, engine = 0 })
+near(lcar.EngineTorque, 350, "LVS wieder Serie")
+lcar:AddTurboCharger()
+eq(AC.FindOption(AC.Options(lcar), "turbo"), nil, "LVS fremder Turbo wird nicht verkauft")
+AC.Apply(lcar, { turbo = 0 })
+near(lcar.EngineTorque, 400, "LVS fremder Turbo bleibt")
+local swapped = lvsCar({})
+swapped:AddTurboCharger()
+AC.Apply(swapped, { engine = 3 })
+near(swapped.EngineTorque, 505, "LVS Motorstufe rechnet ohne fremden Turbo")
+
+eq(keys(lvsCar({ OnLeftTrackDestroyed = function() end })), "color neon engine brakes turbo", "LVS Panzer ohne Kettengruppen")
+local plane = lvs({ MaxThrust = 250 }, {})
+eq(keys(plane), "color bg1 engine", "LVS Flugzeug")
+AC.Apply(plane, { engine = 2 })
+near(plane.MaxThrust, 300, "LVS Schub")
+local lfs = lvs({ MaxThrust = 500, MaxThrustHeli = 10 }, {})
+AC.Apply(lfs, { engine = 1 })
+near(lfs.MaxThrustHeli, 11, "LFS Helikopter Schub")
+near(lfs.MaxThrust, 500, "LFS Helikopter ohne Flugzeugschub")
+eq(keys(lvs({ ThrustUp = 1 }, {})), "color engine", "LVS Helikopter")
+eq(keys(lvs({ MaxThrust = 1000, EngineTorque = 350, WheelBrakeForce = 400, AllowTurbo = false }, { Engine = sv.NULL })), "color bg1 engine", "LVS Boot")
+eq(keys(lvs({ MaxThrust = 500, MaxThrustHeli = 10 }, {})), "color engine", "LFS Helikopter")
+eq(keys(lvs({ class = "lunasflightschool_atte", MaxThrust = 500 }, {})), "color bg1", "LFS Läufer ohne Leistung")
+local trailer = lvs({ type = "LBaseTrailer", EngineTorque = 350, WheelBrakeForce = 400, AllowTurbo = false }, { Engine = lcar })
+eq(keys(trailer), "color", "LVS Anhänger")
+AC.Apply(trailer, { engine = 3 })
+eq(trailer.EngineTorque, 350, "LVS Anhänger ohne Leistung")
+
+AC.SaveTuning(customer.sid, "lvs:lvs_wheeldrive_test", "color", 255)
+AC.SaveTuning(customer.sid, "lvs:lvs_wheeldrive_test", "turbo", 1)
+local late = lvsCar({ ready = false })
+eq(AC.VehicleSpawned(customer, late), true, "LVS vor dem Aufbau gemeldet")
+advance(1)
+eq(late.color.r, 255, "LVS wartet auf Aufbau")
+late:SetlvsReady(true)
+advance(1)
+eq(late.color.r, 0, "LVS Farbe nach Aufbau")
+near(late.EngineTorque, 400, "LVS Turbo nach Aufbau")
+
+sv.hook.Run("InitPostEntity")
+eq(G.Entity.SetActiveCar, nil, "ohne ONX bleibt der Adapter inaktiv")
+sv.OCarDealer = {}
+function G.Entity:SetActiveCar(ent, name) self.ActiveVeh, self.ActiveVehName = ent, name end
+sv.hook.Run("InitPostEntity")
+AC.SaveTuning(customer.sid, "onx:sim_jeep", "engine", 1)
+local parked = simfphys()
+customer:SetActiveCar(parked, "sim_jeep")
+eq(customer.ActiveVeh, parked, "ONX läuft weiter")
+advance(1)
+near(parked:GetMaxTorque(), 220, "ONX Tuning nach Ausparken")
+eq(AC.VehicleId(parked, customer), "onx:sim_jeep", "ONX Fahrzeug-ID")
+customer:SetActiveCar(nil, nil)
+advance(1)
+G.Entity.SetActiveCar, sv.OCarDealer = nil, nil
+
 local api = glide(customer)
 eq(AC.VehicleSpawned(customer, api, 77), true, "öffentliche Funktion")
 AC.SaveTuning(customer.sid, "77", "color", 255)

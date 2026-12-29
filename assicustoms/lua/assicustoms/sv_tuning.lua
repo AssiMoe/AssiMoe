@@ -82,11 +82,17 @@ function AC.Apply(ent, cfg)
 end
 
 function AC.VehicleSpawned(ply, ent, id)
-    if not isPlayer(ply) or not AC.Base(ent) then return false end
+    local base = AC.Base(ent)
+    if not isPlayer(ply) or not base then return false end
 
     ent.AssiLoaded = true
     ent.AssiOwner = ply
     if id ~= nil then ent.AssiId = tostring(id) end
+
+    if base.Ready and not base.Ready(ent) then
+        timer.Simple(0.1, function() AC.VehicleSpawned(ply, ent, id) end)
+        return true
+    end
 
     local cfg = AC.LoadTuning(ply:SteamID64(), AC.VehicleId(ent, ply))
     AC.Apply(ent, cfg)

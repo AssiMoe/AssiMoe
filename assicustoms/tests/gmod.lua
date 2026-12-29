@@ -286,7 +286,9 @@ function G.boot(realm, root, options)
             return list
         end
     }
-    env.list = { GetForEdit = function() return {} end }
+    env.lists = {}
+    env.list = { GetForEdit = function(name) return env.lists[name] or {} end }
+    env.FindMetaTable = function() return E end
 
     local message
     local receivers = {}
