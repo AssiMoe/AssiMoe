@@ -1,0 +1,46 @@
+# AssiCustoms
+
+Fahrzeug-Tuning als Rollenspiel-Auftrag für Garry's Mod. DarkRP ist optional, ohne DarkRP ist alles kostenlos.
+
+## Einrichten
+
+1. Ordner `assicustoms` nach `garrysmod/addons/` kopieren und den Server neu starten.
+2. Als Superadmin `!tuning` in den Chat schreiben (oder `assicustoms` in die Konsole).
+3. Reiter **Admin**: Tuner-Jobs wählen, Preise prüfen, speichern.
+4. In die Werkstatt stellen, Name und Radius eintragen, **Zone hier anlegen**.
+
+Ohne DarkRP und ohne gewählten Job darf jeder tunen.
+
+## Dateien in `garrysmod/data/assicustoms/`
+
+| Datei | Inhalt |
+|---|---|
+| `config.json` | Preise, Provision, Einbauzeit, Jobs, Zonen, Sprache des Webhooks (`"lang": "de"` oder `"en"`) |
+| `webhook.txt` | nur die Adresse des Discord-Webhooks |
+
+Tuning und offene Beträge liegen in der `sv.db`.
+
+## Schnittstelle für eigene Garagen (Server)
+
+Nach dem Ausparken aufrufen, sobald die Garage ihre eigenen Werte gesetzt hat:
+
+```lua
+if AssiCustoms then AssiCustoms.VehicleSpawned(ply, ent, fahrzeugId) end
+```
+
+`fahrzeugId` ist optional. Ohne sie teilen sich gleiche Modelle eines Spielers das Tuning.
+
+| Hook | Zweck |
+|---|---|
+| `AssiCustoms_GetOwner(ent)` | Besitzer zurückgeben |
+| `AssiCustoms_GetVehicleId(ent, ply)` | eindeutige Fahrzeug-ID zurückgeben |
+| `AssiCustoms_TuningApplied(ent, ply, cfg)` | gespeichertes Tuning wurde angewendet |
+| `AssiCustoms_PartInstalled(ent, kunde, tuner, key, value)` | ein Teil wurde eingebaut |
+
+## Test
+
+```bash
+luajit tests/run.lua .
+```
+
+Benötigt LuaJIT und SQLite unter Linux.

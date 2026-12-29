@@ -1,0 +1,6 @@
+{
+	"title": "AssiCustoms",
+	"type": "ServerContent",
+	"tags": ["roleplay", "fun"],
+	"ignore": ["tests/*", "*.md", ".git*"]
+}
