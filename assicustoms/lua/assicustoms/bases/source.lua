@@ -30,7 +30,7 @@ AC.RegisterBase({
     id = "source",
     priority = 0,
     Detect = function(ent)
-        return classes[ent:GetClass()] == true
+        return classes[ent:GetClass()] == true and not ent.sligwolf_vehicle
     end,
     Key = function(ent)
         return ent:GetModel()

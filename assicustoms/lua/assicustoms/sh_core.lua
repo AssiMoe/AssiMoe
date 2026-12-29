@@ -7,7 +7,9 @@ AC.Garages = AC.Garages or {}
 AC.Perf = {
     engine = { 1.10, 1.20, 1.30 },
     brakes = { 1.15, 1.30, 1.45 },
-    turbo = { 1.15 }
+    turbo = { 1.15 },
+    tank = { 1.25, 1.50 },
+    armor = { 1.25, 1.50 }
 }
 
 local function register(list, item)

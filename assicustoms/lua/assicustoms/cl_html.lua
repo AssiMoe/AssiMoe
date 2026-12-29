@@ -151,7 +151,7 @@ function label(entry) {
 function valueText(key, value) {
     if (key === 'color' || key === 'neon') { return value < 0 ? t('ui_off') : hex(value).toUpperCase(); }
     if (key === 'turbo') { return value ? t('ui_with') : t('ui_without'); }
-    if (key === 'engine' || key === 'brakes') { return value ? t('ui_stage') + ' ' + value : t('ui_stock'); }
+    if (key === 'engine' || key === 'brakes' || key === 'tank' || key === 'armor') { return value ? t('ui_stage') + ' ' + value : t('ui_stock'); }
     return String(value + 1);
 }
 function valueHtml(key, value) {
@@ -316,7 +316,7 @@ function drawJobs() {
     el('jobs').innerHTML = html;
 }
 function drawConfig() {
-    var html = '<h2>' + esc(t('ui_prices')) + '</h2>', keys = ['color', 'skin', 'body', 'neon', 'engine', 'brakes', 'turbo'], chosen = list(S.cfg.jobs), i;
+    var html = '<h2>' + esc(t('ui_prices')) + '</h2>', keys = ['color', 'skin', 'body', 'neon', 'engine', 'brakes', 'turbo', 'tank', 'armor'], chosen = list(S.cfg.jobs), i;
     if (S.jobless) { html = '<div class="hint">' + esc(t('ui_jobless')) + '</div>' + html; }
     for (i = 0; i < keys.length; i++) { html += field(keys[i], t('opt_' + keys[i]), S.cfg.prices[keys[i]]); }
     html += field('commission', t('ui_commission'), S.cfg.commission) + field('seconds', t('ui_seconds'), S.cfg.seconds);
@@ -433,7 +433,7 @@ var actions = {
         drawJobs();
     },
     save: function () {
-        var keys = ['color', 'skin', 'body', 'neon', 'engine', 'brakes', 'turbo'], prices = {}, chosen = [], i, name;
+        var keys = ['color', 'skin', 'body', 'neon', 'engine', 'brakes', 'turbo', 'tank', 'armor'], prices = {}, chosen = [], i, name;
         for (i = 0; i < keys.length; i++) { prices[keys[i]] = number('f_' + keys[i]); }
         for (name in jobs) { if (own(jobs, name) && jobs[name]) { chosen.push(name); } }
         send('config', { prices: prices, commission: number('f_commission'), seconds: number('f_seconds'), jobs: chosen });

@@ -14,6 +14,15 @@ Fahrzeug-Tuning als Rollenspiel-Auftrag für Garry's Mod. DarkRP ist optional, o
 | LVS und LFS Flugzeuge, LVS Boote | Farbe, Skin, Anbauteile, Motor |
 | LVS und LFS Helikopter | Farbe, Skin, Motor |
 | LVS Anhänger | Farbe, Skin |
+| SligWolf Autos | wie Source |
+| SligWolf Züge und Anhänger | Farbe, Skin, Anbauteile |
+| WAC Helikopter | Farbe, Skin, Anbauteile, Motor |
+| WAC Flugzeuge | Farbe, Skin, Motor |
+
+| Zusatz | Weitere Optionen für Source-Fahrzeuge |
+|---|---|
+| SVMod | größerer Tank (höchstens 300 Liter, nur bei aktivem Verbrauch), verstärkte Karosserie |
+| VCMod Main ab 1.7823 | größerer Tank |
 
 | Garage | Fahrzeug-ID |
 |---|---|

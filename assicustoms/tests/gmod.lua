@@ -130,7 +130,8 @@ end
 function E:SetNWInt(k, n) self.nw = self.nw or {} self.nw[k] = n end
 function E:GetNWInt(k, d) return self.nw and self.nw[k] or d end
 function E:GetCreator() return self.creator end
-function E:GetVehicleClass() return "" end
+function E:IsVehicle() return self.class:find("^prop_vehicle") ~= nil end
+function E:GetVehicleClass() return self.vclass or "" end
 function E:EmitSound() end
 function E:OBBMins() return vec(-100, -40, 0) end
 function E:OBBMaxs() return vec(100, 40, 60) end
@@ -289,6 +290,7 @@ function G.boot(realm, root, options)
     env.lists = {}
     env.list = { GetForEdit = function(name) return env.lists[name] or {} end }
     env.FindMetaTable = function() return E end
+    env.scripted_ents = { IsBasedOn = function(name, base) return name:find("^wac_pl_") ~= nil and base == "wac_pl_base" end }
 
     local message
     local receivers = {}

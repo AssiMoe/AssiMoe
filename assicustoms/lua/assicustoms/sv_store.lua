@@ -9,7 +9,7 @@ local defaults = {
     lang = "de",
     commission = 15,
     seconds = 6,
-    prices = { color = 500, skin = 400, body = 350, neon = 1500, engine = 2500, brakes = 1200, turbo = 4000 },
+    prices = { color = 500, skin = 400, body = 350, neon = 1500, engine = 2500, brakes = 1200, turbo = 4000, tank = 800, armor = 2500 },
     jobs = {},
     zones = {}
 }

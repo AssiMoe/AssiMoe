@@ -54,6 +54,37 @@ function AC.VehicleId(ent, ply)
     end
 end
 
+function AC.ApplyExtras(ent)
+    for key, extra in pairs(ent.AssiExtras or {}) do
+        local level = ent.AssiCfg and ent.AssiCfg[key]
+        if level then
+            local api = extra.api
+            local old, current = ent[api.max](ent), api.get and ent[api.get](ent)
+            ent[api.setMax](ent, math.Round(extra.stock * AC.Mult(key, level)))
+            local new = ent[api.max](ent)
+            if new ~= old and current then
+                ent[api.set](ent, math.Round(current / old * new))
+            elseif new > old then
+                ent[api.set](ent, new)
+            end
+        end
+    end
+end
+
+function AC.AddExtras(ent, list)
+    timer.Simple(0, function()
+        if not IsValid(ent) then return end
+        ent.AssiExtras = ent.AssiExtras or {}
+        for key, api in pairs(list) do
+            local stock = ent[api.setMax] and ent[api.max](ent) or 0
+            if stock > 0 and not ent.AssiExtras[key] then
+                ent.AssiExtras[key] = { api = api, stock = stock }
+            end
+        end
+        AC.ApplyExtras(ent)
+    end)
+end
+
 function AC.Apply(ent, cfg)
     local base = AC.Base(ent)
     local hidden = base.Hidden(ent)
@@ -78,7 +109,10 @@ function AC.Apply(ent, cfg)
         end
     end
 
-    if perf then base.Apply(ent, ent.AssiCfg) end
+    if perf then
+        base.Apply(ent, ent.AssiCfg)
+        AC.ApplyExtras(ent)
+    end
 end
 
 function AC.VehicleSpawned(ply, ent, id)
@@ -104,6 +138,7 @@ function AC.Options(ent)
     local base = AC.Base(ent)
     local hidden = base.Hidden(ent)
     local features = base.Features(ent)
+    local extras = ent.AssiExtras or {}
     local cfg = ent.AssiCfg or {}
     local list = {}
 
@@ -128,8 +163,8 @@ function AC.Options(ent)
         add({ key = "neon", cat = "neon", kind = "color", off = true, cur = cfg.neon or -1 }, "neon")
     end
 
-    for _, key in ipairs({ "engine", "brakes", "turbo" }) do
-        if features[key] then
+    for _, key in ipairs({ "engine", "brakes", "turbo", "tank", "armor" }) do
+        if features[key] or extras[key] then
             add({ key = key, cat = "perf", kind = "choice", mul = true, n = #AC.Perf[key] + 1, cur = cfg[key] or 0 }, key)
         end
     end

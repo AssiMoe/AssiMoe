@@ -78,7 +78,7 @@ eq(AC.Config.zones.rp_test, nil, "Zone nur für Admins")
 send(admin, "zoneadd", { name = "Halle", radius = 500 })
 eq(#AC.Config.zones.rp_test, 1, "Zone angelegt")
 eq(AC.IsTuner(tuner), false, "ohne Job kein Tuner")
-local prices = { color = 500, skin = 400, body = 350, neon = 1500, engine = 2500, brakes = 1200, turbo = 4000 }
+local prices = { color = 500, skin = 400, body = 350, neon = 1500, engine = 2500, brakes = 1200, turbo = 4000, tank = 800, armor = 2500 }
 send(admin, "config", { prices = prices, commission = 101, seconds = 2, jobs = { "Tuner" } })
 eq(lastNote(admin), "err_input", "Provision über 100 abgelehnt")
 send(admin, "config", { prices = prices, commission = 10, seconds = 2, jobs = { "Tuner", "Erfunden" } })
@@ -440,6 +440,153 @@ advance(1)
 eq(sv.WCD.PostSpawnedVehicle, post, "William's Ausparken nur einmal eingehängt")
 eq(sv.WCD.ApplySpecifics, specifics, "William's Werte nur einmal eingehängt")
 sv.WCD = nil
+
+local function wac(data)
+    data.isWacAircraft, data.creator, data.UsePhysRotor = true, customer, data.UsePhysRotor ~= false
+    data.EngineForce, data.Agility = 20, { Thrust = 5, Rotate = G.vec(1, 1, 1) }
+    data.groups = { { id = 1, name = "teil", num = 3 } }
+    return G.spawn(data)
+end
+local heli = wac({ class = "wac_hc_test" })
+eq(keys(heli), "color bg1 engine", "WAC Helikopter")
+AC.Apply(heli, { engine = 3 })
+AC.Apply(heli, { engine = 1 })
+near(heli.EngineForce, 22, "WAC Helikopter Motor stapelt sich nicht")
+eq(heli.Agility.Thrust, 5, "WAC Helikopter schwebt wie Serie")
+eq(keys(wac({ class = "wac_hc_test", UsePhysRotor = false })), "color bg1", "WAC Helikopter ohne wirksame Motorkraft")
+local wplane = wac({ class = "wac_pl_test" })
+local shared = wplane.Agility
+eq(keys(wplane), "color engine", "WAC Flugzeug ohne Fahrwerksgruppen")
+AC.Apply(wplane, { engine = 3 })
+AC.Apply(wplane, { engine = 2 })
+near(wplane.Agility.Thrust, 6, "WAC Flugzeug Schub stapelt sich nicht")
+eq(wplane.Agility.Rotate.x, 1, "WAC Flugzeug Steuerung bleibt")
+eq(shared.Thrust, 5, "WAC Klassentabelle unverändert")
+eq(wplane.EngineForce, 20, "WAC Flugzeug nutzt nur den Schub")
+eq(AC.VehicleId(wplane, customer), "wac:wac_pl_test", "WAC Fahrzeug-ID")
+
+local function motor()
+    return { engine = { horsepower = 200, maxSpeed = 1760, maxRevSpeed = 352, boostMaxSpeed = 0 }, axles = { { brakeFactor = 0.5 } } }
+end
+local function sligwolf(class, name, data)
+    data = data or {}
+    data.class, data.vclass, data.creator, data.params = class, name, customer, motor()
+    data.model, data.groups = "models/sligwolf/test.mdl", { { id = 1, name = "teil", num = 2 } }
+    return G.spawn(data)
+end
+sv.lists.Vehicles = {
+    sw_truck = { Name = "SW Truck", Is_SLIGWOLF = true, SLIGWOLF_Spawnname = "sw_truck" },
+    sw_train = { Name = "SW Zug", Is_SLIGWOLF = true, SLIGWOLF_Spawnname = "sw_train" },
+    Pod = { Name = "Sitz" }
+}
+sv.SligWolf_Addons = { Coupling = { IsTrailer = function(ent) return ent.trailer == true end } }
+local truck = sligwolf("prop_vehicle_jeep", "sw_truck", { sligwolf_vehicle = true })
+eq(keys(truck), "color bg1 neon engine brakes turbo", "SligWolf Auto")
+eq(AC.Base(truck).Name(truck), "SW Truck", "SligWolf Name")
+AC.SaveTuning(customer.sid, "sligwolf:sw_truck", "engine", 1)
+AC.SaveTuning(customer.sid, "sligwolf:sw_truck", "color", 255)
+eq(AC.VehicleSpawned(customer, truck), true, "SligWolf vor dem Aufbau gemeldet")
+advance(1)
+eq(truck.color.r, 255, "SligWolf wartet auf Aufbau")
+truck.sligwolf_headVehicle = true
+advance(1)
+eq(truck.color.r, 0, "SligWolf Farbe nach Aufbau")
+near(truck.params.engine.horsepower, 220, "SligWolf Motor nach Aufbau")
+local wagon = sligwolf("prop_vehicle_jeep", "sw_truck", { trailer = true })
+eq(keys(wagon), "color bg1", "SligWolf Anhänger ohne Leistung")
+AC.Apply(wagon, { engine = 3 })
+eq(wagon.params.engine.horsepower, 200, "SligWolf Anhänger bleibt Serie")
+eq(keys(sligwolf("prop_vehicle_prisoner_pod", "sw_train")), "color bg1", "SligWolf Zug")
+local viaGarage = sligwolf("prop_vehicle_jeep", nil, { VehicleName = "sw_truck" })
+eq(AC.Base(viaGarage).id, "sligwolf", "SligWolf aus fremder Garage")
+eq(AC.Base(sligwolf("prop_vehicle_prisoner_pod", "Pod")), nil, "fremde Sitze sind keine SligWolf-Fahrzeuge")
+eq(AC.Base(sligwolf("prop_vehicle_jeep", nil, { sligwolf_vehicle = true })), nil, "SligWolf Bauteile sind keine Fahrzeuge")
+eq(AC.Base(sligwolf("prop_vehicle_jeep", nil)).id, "source", "Source bleibt Source")
+sv.lists.Vehicles, sv.SligWolf_Addons = nil, nil
+
+local function svmod(ent, fuel)
+    ent.v = { max = 100, health = 100, maxFuel = fuel, fuel = fuel }
+    function ent:SV_GetMaxHealth() return self.v.max end
+    function ent:SV_SetMaxHealth(n) self.v.max = math.floor(n) end
+    function ent:SV_GetHealth() return self.v.health end
+    function ent:SV_SetHealth(n) self.v.health = math.floor(math.max(0, math.min(n, self.v.max))) end
+    function ent:SV_GetMaxFuel() return self.v.maxFuel end
+    function ent:SV_SetMaxFuel(n) self.v.maxFuel = math.min(n, 300) end
+    function ent:SV_GetFuel() return self.v.fuel end
+    function ent:SV_SetFuel(n) self.v.fuel = math.min(n, self.v.maxFuel) end
+    sv.hook.Run("SV_VehicleLoaded", ent)
+    advance(1)
+    return ent
+end
+local function source()
+    return G.spawn({ class = "prop_vehicle_jeep", model = "models/tdmcars/svmod.mdl", creator = customer, params = motor() })
+end
+sv.SVMOD = { CFG = { Fuel = { IsEnabled = true } } }
+eq(keys(source()), "color neon engine brakes turbo", "ohne SVMod und VCMod keine Zusätze")
+local tough = svmod(source(), 60)
+eq(keys(tough), "color neon engine brakes turbo tank armor", "SVMod Zusätze")
+tough.v.health, tough.v.fuel = 50, 30
+AC.Apply(tough, { armor = 2, tank = 1 })
+eq(tough.v.max, 150, "SVMod Karosserie")
+eq(tough.v.health, 75, "SVMod Schaden bleibt anteilig")
+eq(tough.v.maxFuel, 75, "SVMod Tank")
+eq(tough.v.fuel, 38, "SVMod Füllstand bleibt anteilig")
+AC.Apply(tough, { engine = 1 })
+eq(tough.v.max, 150, "SVMod Karosserie stapelt sich nicht")
+eq(tough.v.fuel, 38, "SVMod kein Gratis-Sprit")
+AC.Apply(tough, { armor = 0 })
+eq(tough.v.max, 100, "SVMod wieder Serie")
+eq(tough.v.health, 50, "SVMod keine Gratis-Reparatur")
+local huge = svmod(source(), 250)
+AC.Apply(huge, { tank = 2 })
+huge.v.fuel = 150
+AC.Apply(huge, { engine = 1 })
+eq(huge.v.maxFuel, 300, "SVMod Obergrenze")
+eq(huge.v.fuel, 150, "SVMod kein Gratis-Sprit an der Obergrenze")
+AC.SaveTuning(customer.sid, "source:models/tdmcars/svmod.mdl", "armor", 1)
+local early = source()
+AC.VehicleSpawned(customer, early)
+svmod(early, 60)
+eq(early.v.max, 125, "SVMod lädt nach der Garage")
+eq(early.v.health, 125, "SVMod unbeschädigt nach Ausparken")
+sv.hook.Run("SV_UnloadVehicle", early)
+early.SV_SetMaxHealth, early.SV_SetMaxFuel = nil, nil
+eq(keys(early), "color neon engine brakes turbo", "SVMod abgeschaltet")
+AC.Apply(early, { engine = 1 })
+eq(svmod(early, 60).v.max, 125, "SVMod wieder eingeschaltet")
+sv.SVMOD.CFG.Fuel.IsEnabled = false
+eq(AC.FindOption(AC.Options(svmod(source(), 60)), "tank"), nil, "SVMod ohne Verbrauch kein Tank")
+sv.SVMOD = nil
+
+local function vcmod(ent, fuel)
+    ent.v = { max = fuel, fuel = fuel }
+    function ent:VC_fuelGetMax() return self.v.max end
+    function ent:VC_fuelSetMax(n) self.v.max = n end
+    function ent:VC_fuelSet(n) self.v.fuel = n end
+    sv.hook.Run("VC_postVehicleInit", ent)
+    advance(1)
+    return ent
+end
+local vcar = vcmod(source(), 60)
+eq(keys(vcar), "color neon engine brakes turbo tank", "VCMod Zusatz")
+vcar.v.fuel = 10
+AC.Apply(vcar, { tank = 2 })
+eq(vcar.v.max, 90, "VCMod Tank")
+eq(vcar.v.fuel, 90, "VCMod neuer Tank ist voll")
+vcar.v.fuel = 10
+AC.Apply(vcar, { engine = 1 })
+sv.hook.Run("VC_postVehicleInit", vcar)
+advance(1)
+eq(vcar.v.max, 90, "VCMod Tank stapelt sich nicht")
+AC.Apply(vcar, { tank = 0 })
+eq(vcar.v.max, 60, "VCMod wieder Serie")
+eq(vcar.v.fuel, 10, "VCMod kein Gratis-Sprit")
+eq(AC.FindOption(AC.Options(vcmod(source(), 0)), "tank"), nil, "VCMod ohne Tank")
+local dated = source()
+function dated:VC_fuelGetMax() return 60 end
+sv.hook.Run("VC_postVehicleInit", dated)
+advance(1)
+eq(AC.FindOption(AC.Options(dated), "tank"), nil, "alte VCMod-Version ohne Tank")
 
 AC.SaveTuning(customer.sid, "simfphys:sim_jeep", "color", 255)
 local dealer = simfphys()
