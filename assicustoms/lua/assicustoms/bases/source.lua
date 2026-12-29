@@ -1,6 +1,7 @@
 local AC = AssiCustoms
 
-local HU_PER_MPH = 17.6
+local PUSH, BRAKE = 200, 400
+local tuned = {}
 local classes = {
     prop_vehicle_jeep = true,
     prop_vehicle_jeep_old = true,
@@ -15,11 +16,11 @@ end
 local function getParams(ent)
     if isBoat(ent) then return end
     local params = ent:GetVehicleParams()
-    if istable(params) and istable(params.engine) and (params.engine.horsepower or 0) > 0 then return params end
+    if not istable(params) or not istable(params.engine) or not istable(params.axles) or #params.axles < 2 then return end
+    if (params.engine.horsepower or 0) > 0 and (params.engine.maxSpeed or 0) > 0 then return params end
 end
 
 local function hasBrakes(params)
-    if not istable(params.axles) then return false end
     for _, axle in pairs(params.axles) do
         if (axle.brakeFactor or 0) > 0 then return true end
     end
@@ -55,26 +56,42 @@ AC.RegisterBase({
         local params = getParams(ent)
         if not params then return end
 
-        local engine = params.engine
-        local stock = ent.AssiStock
-        if not stock then
-            stock = { horsepower = engine.horsepower, maxSpeed = (engine.maxSpeed or 0) / HU_PER_MPH, brakes = {} }
-            for i, axle in pairs(params.axles or {}) do
-                stock.brakes[i] = axle.brakeFactor
-            end
-            ent.AssiStock = stock
-        end
-
         local power = AC.Mult("engine", cfg.engine) * AC.Mult("turbo", cfg.turbo)
-        engine.horsepower = stock.horsepower * power
-        engine.maxSpeed = stock.maxSpeed * (1 + (power - 1) * 0.4)
-        engine.maxRevSpeed = (engine.maxRevSpeed or 0) / HU_PER_MPH
-        engine.boostMaxSpeed = (engine.boostMaxSpeed or 0) / HU_PER_MPH
-
-        for i, factor in pairs(stock.brakes) do
-            params.axles[i].brakeFactor = factor * AC.Mult("brakes", cfg.brakes)
-        end
-
-        ent:SetVehicleParams(params)
+        local line = params.axles[1].offset - params.axles[#params.axles].offset
+        line.z = 0
+        tuned[ent] = {
+            line = line:GetNormalized(),
+            push = PUSH * (power - 1),
+            brake = BRAKE * (AC.Mult("brakes", cfg.brakes) - 1),
+            limit = params.engine.maxSpeed * (1 + (power - 1) * 0.4)
+        }
     end
 })
+
+local function drive(ent, tune, seconds)
+    local ply, phys = ent:GetDriver(), ent:GetPhysicsObject()
+    if not IsValid(ply) or not IsValid(phys) or ent:GetOperatingParams().wheelsInContact < 2 then return end
+
+    local line = ent:LocalToWorld(tune.line) - ent:GetPos()
+    local speed, throttle = phys:GetVelocity():Dot(line), ent:GetThrottle()
+    local pace, change = math.abs(speed), 0
+
+    if ply:KeyDown(IN_JUMP) or (ply:KeyDown(IN_BACK) and throttle == 0) then
+        change = -math.min(tune.brake * seconds, pace)
+    elseif throttle > 0 and pace > 10 then
+        change = tune.push * math.min(throttle, 1) * math.Clamp((tune.limit - pace) / (tune.limit * 0.15), 0, 1) * seconds
+    end
+
+    if change ~= 0 then
+        phys:ApplyForceCenter(line * ((speed < 0 and -1 or 1) * change * phys:GetMass()))
+    end
+end
+
+if SERVER then
+    hook.Add("Tick", "AssiCustoms_Source", function()
+        local seconds = engine.TickInterval()
+        for ent, tune in pairs(tuned) do
+            if IsValid(ent) then drive(ent, tune, seconds) else tuned[ent] = nil end
+        end
+    end)
+end

@@ -252,13 +252,34 @@ sv.receive({ name = "AssiCustoms", "gibtsnicht", "{}" }, customer)
 sv.receive({ name = "AssiCustoms", "order", '{"items":[1,"a",{}],"total":{}}' }, customer)
 
 local jeep = G.spawn({ class = "prop_vehicle_jeep", model = "models/tdmcars/test.mdl", creator = customer, params = {
-    engine = { horsepower = 200, maxSpeed = 1760, maxRevSpeed = 352, boostMaxSpeed = 0 }, axles = { { brakeFactor = 0.5 }, { brakeFactor = 0.5 } } } })
+    engine = { horsepower = 200, maxSpeed = 1760, maxRevSpeed = 352, boostMaxSpeed = 0 }, axles = { { brakeFactor = 0.5, offset = G.vec(0, 60, 5) }, { brakeFactor = 0.5, offset = G.vec(0, -60, 0) } } } })
 AC.Apply(jeep, { engine = 1 })
 AC.Apply(jeep, { engine = 2, brakes = 3 })
-near(jeep.params.engine.horsepower, 240, "Source PS")
-near(jeep.params.engine.maxSpeed, 1760 * 1.08, "Source Tempo in HU/s")
-near(jeep.params.engine.maxRevSpeed, 352, "Source Rückwärtsgang unverändert")
-near(jeep.params.axles[2].brakeFactor, 0.725, "Source Bremsen")
+local function tick(ent, speed, throttle, keys)
+    ent.driver, ent.velocity, ent.throttle, customer.keys = customer, G.vec(0, speed, 0), throttle, keys
+    sv.hook.Run("Tick")
+    return ent.velocity.y - speed
+end
+near(tick(jeep, 500, 1), 200 * 0.2 * 0.015, "Source Motor schiebt")
+near(tick(jeep, 500, 0.5), 200 * 0.2 * 0.015 / 2, "Source halbes Gas")
+near(tick(jeep, 1760 * 1.08, 1), 0, "Source Höchsttempo")
+eq(tick(jeep, 0, 1), 0, "Source steht")
+eq(tick(jeep, 500, 0), 0, "Source rollt ohne Gas")
+near(tick(jeep, 500, 0, { [16] = true }), -400 * 0.45 * 0.015, "Source Bremsen")
+near(tick(jeep, 500, 1, { [2] = true }), -400 * 0.45 * 0.015, "Source Handbremse schlägt Gas")
+near(tick(jeep, -500, 0, { [2] = true }), 400 * 0.45 * 0.015, "Source bremst rückwärts")
+near(tick(jeep, 1, 0, { [2] = true }), -1, "Source Bremse kehrt nicht um")
+eq(tick(jeep, -500, -1, { [16] = true }), 0, "Source Rückwärtsgang bleibt Serie")
+jeep.wheels = 0
+eq(tick(jeep, 500, 1), 0, "Source kein Schub in der Luft")
+jeep.wheels = 4
+AC.Apply(jeep, { engine = 0, brakes = 0 })
+eq(tick(jeep, 500, 1), 0, "Source wieder Serie")
+AC.Apply(jeep, { engine = 3, turbo = 1 })
+near(tick(jeep, 500, 1), 200 * 0.495 * 0.015, "Source Motor und Turbo")
+jeep.removed = true
+jeep.GetDriver = function() error("Zugriff auf gelöschtes Fahrzeug") end
+eq(tick(jeep, 500, 1), 0, "Source gelöschtes Fahrzeug")
 local boat = G.spawn({ class = "prop_vehicle_airboat", model = "models/airboat.mdl", creator = customer })
 eq(#AC.Options(boat), 1, "Boot nur Farbe")
 eq(AC.Base(G.spawn({ class = "prop_vehicle_prisoner_pod", model = "seat.mdl" })), nil, "Sitze sind keine Fahrzeuge")
@@ -326,12 +347,12 @@ local function keys(ent)
 end
 
 local lcar = lvsCar({})
-eq(keys(lcar), "color bg1 neon engine brakes turbo", "LVS Auto")
+eq(keys(lcar), "color bg1 neon engine turbo", "LVS Auto")
 AC.Apply(lcar, { engine = 3 })
 near(lcar.EngineTorque, 455, "LVS Motor")
-AC.Apply(lcar, { turbo = 1, brakes = 1 })
+AC.Apply(lcar, { turbo = 1, brakes = 3 })
 near(lcar.EngineTorque, 505, "LVS Motor und Turbo")
-near(lcar.WheelBrakeForce, 460, "LVS Bremsen")
+eq(lcar.WheelBrakeForce, 400, "LVS Bremsen bleiben Serie")
 AC.Apply(lcar, { engine = 1 })
 near(lcar.EngineTorque, 435, "LVS Leistung stapelt sich nicht")
 assert(AC.FindOption(AC.Options(lcar), "turbo"), "LVS Turbo ausbaubar")
@@ -346,7 +367,7 @@ swapped:AddTurboCharger()
 AC.Apply(swapped, { engine = 3 })
 near(swapped.EngineTorque, 505, "LVS Motorstufe rechnet ohne fremden Turbo")
 
-eq(keys(lvsCar({ OnLeftTrackDestroyed = function() end })), "color neon engine brakes turbo", "LVS Panzer ohne Kettengruppen")
+eq(keys(lvsCar({ OnLeftTrackDestroyed = function() end })), "color neon engine turbo", "LVS Panzer ohne Kettengruppen")
 local plane = lvs({ MaxThrust = 250 }, {})
 eq(keys(plane), "color bg1 engine", "LVS Flugzeug")
 AC.Apply(plane, { engine = 2 })
@@ -466,7 +487,7 @@ eq(wplane.EngineForce, 20, "WAC Flugzeug nutzt nur den Schub")
 eq(AC.VehicleId(wplane, customer), "wac:wac_pl_test", "WAC Fahrzeug-ID")
 
 local function motor()
-    return { engine = { horsepower = 200, maxSpeed = 1760, maxRevSpeed = 352, boostMaxSpeed = 0 }, axles = { { brakeFactor = 0.5 } } }
+    return { engine = { horsepower = 200, maxSpeed = 1760, maxRevSpeed = 352, boostMaxSpeed = 0 }, axles = { { brakeFactor = 0.5, offset = G.vec(0, 60, 0) }, { brakeFactor = 0.5, offset = G.vec(0, -60, 0) } } }
 end
 local function sligwolf(class, name, data)
     data = data or {}
@@ -491,11 +512,11 @@ eq(truck.color.r, 255, "SligWolf wartet auf Aufbau")
 truck.sligwolf_headVehicle = true
 advance(1)
 eq(truck.color.r, 0, "SligWolf Farbe nach Aufbau")
-near(truck.params.engine.horsepower, 220, "SligWolf Motor nach Aufbau")
+near(tick(truck, 500, 1), 200 * 0.1 * 0.015, "SligWolf Motor nach Aufbau")
 local wagon = sligwolf("prop_vehicle_jeep", "sw_truck", { trailer = true })
 eq(keys(wagon), "color bg1", "SligWolf Anhänger ohne Leistung")
 AC.Apply(wagon, { engine = 3 })
-eq(wagon.params.engine.horsepower, 200, "SligWolf Anhänger bleibt Serie")
+eq(tick(wagon, 500, 1), 0, "SligWolf Anhänger bleibt Serie")
 eq(keys(sligwolf("prop_vehicle_prisoner_pod", "sw_train")), "color bg1", "SligWolf Zug")
 local viaGarage = sligwolf("prop_vehicle_jeep", nil, { VehicleName = "sw_truck" })
 eq(AC.Base(viaGarage).id, "sligwolf", "SligWolf aus fremder Garage")

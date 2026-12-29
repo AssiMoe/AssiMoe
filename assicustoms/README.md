@@ -9,8 +9,8 @@ Fahrzeug-Tuning als Rollenspiel-Auftrag für Garry's Mod. DarkRP ist optional, o
 | Source (TDMCars, LW) | alles, Boote nur Farbe, Skin und Anbauteile |
 | Glide | alles, soweit das Fahrzeug es hat |
 | simfphys | alles |
-| LVS Autos und Motorräder | alles |
-| LVS Panzer | alles außer Anbauteilen |
+| LVS Autos und Motorräder | alles außer Bremsen |
+| LVS Panzer | alles außer Anbauteilen und Bremsen |
 | LVS und LFS Flugzeuge, LVS Boote | Farbe, Skin, Anbauteile, Motor |
 | LVS und LFS Helikopter | Farbe, Skin, Motor |
 | LVS Anhänger | Farbe, Skin |

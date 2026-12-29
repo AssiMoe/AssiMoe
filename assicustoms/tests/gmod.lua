@@ -94,6 +94,8 @@ local function vec(x, y, z) return setmetatable({ x = x or 0, y = y or 0, z = z 
 V.__add = function(a, b) return vec(a.x + b.x, a.y + b.y, a.z + b.z) end
 V.__sub = function(a, b) return vec(a.x - b.x, a.y - b.y, a.z - b.z) end
 V.__mul = function(a, b) return vec(a.x * b, a.y * b, a.z * b) end
+function V:Dot(o) return self.x * o.x + self.y * o.y + self.z * o.z end
+function V:GetNormalized() return self * (1 / self:Length()) end
 function V:LengthSqr() return self.x ^ 2 + self.y ^ 2 + self.z ^ 2 end
 function V:Length() return math.sqrt(self:LengthSqr()) end
 function V:DistToSqr(o) return (self - o):LengthSqr() end
@@ -140,11 +142,14 @@ function E:LocalToWorld(v) return self.pos + v end
 function E:GetAngles() return { y = 0 } end
 function E:IsDormant() return false end
 function E:GetVehicleParams() return G.copy(self.params) end
-function E:SetVehicleParams(p)
-    p = G.copy(p)
-    for _, k in ipairs({ "maxSpeed", "maxRevSpeed", "boostMaxSpeed" }) do p.engine[k] = p.engine[k] * 17.6 end
-    self.params = p
-end
+function E:SetVehicleParams() error("SetVehicleParams verstellt das Fahrverhalten") end
+function E:GetOperatingParams() return { wheelsInContact = self.wheels or 4 } end
+function E:GetThrottle() return self.throttle or 0 end
+function E:GetDriver() return self.driver end
+function E:KeyDown(key) return self.keys ~= nil and self.keys[key] == true end
+function E:GetPhysicsObject() return self end
+function E:GetMass() return 1500 end
+function E:ApplyForceCenter(impulse) self.velocity = self:GetVelocity() + impulse * (1 / self:GetMass()) end
 function E:Nick() return self.nick end
 function E:SteamID64() return self.sid end
 function E:UserID() return self.index end
@@ -271,6 +276,8 @@ function G.boot(realm, root, options)
         GetName = function(id) return ({ "Bürger", "Tuner" })[id] end,
         GetAllTeams = function() return { { Name = "Bürger" }, { Name = "Tuner" } } end
     }
+    env.IN_JUMP, env.IN_BACK = 2, 16
+    env.engine = { TickInterval = function() return 0.015 end }
     env.game = { GetMap = function() return "rp_test" end }
     env.player = {
         GetAll = function()

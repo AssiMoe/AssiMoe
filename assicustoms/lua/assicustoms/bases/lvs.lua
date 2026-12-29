@@ -38,7 +38,6 @@ AC.RegisterBase({
         return {
             neon = ground,
             engine = field ~= nil,
-            brakes = ground,
             turbo = ground and ent.AllowTurbo == true and IsValid(ent:GetEngine())
                 and (IsValid(ent.AssiTurbo) or not IsValid(ent:GetTurbo()))
         }
@@ -49,7 +48,7 @@ AC.RegisterBase({
 
         local stock = ent.AssiStock
         if not stock then
-            stock = { power = ent.OriginalTorque or ent[field], brakes = ent.WheelBrakeForce }
+            stock = { power = ent.OriginalTorque or ent[field] }
             ent.AssiStock = stock
         end
 
@@ -59,7 +58,6 @@ AC.RegisterBase({
             elseif ent.AllowTurbo and IsValid(ent:GetEngine()) and not IsValid(ent:GetTurbo()) then
                 ent.AssiTurbo = ent:AddTurboCharger()
             end
-            ent.WheelBrakeForce = stock.brakes * AC.Mult("brakes", cfg.brakes)
         end
 
         local bonus = stock.power * (AC.Mult("engine", cfg.engine) - 1)
