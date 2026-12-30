@@ -38,6 +38,7 @@ function E:WorldToLocal(p)
 end
 function E:SetPos(p) self.pos = Vec(p.x, p.y, 0) end
 function E:SetAngles(a) self.yaw = a.y end
+function E:GetAngles() return { y = self.yaw } end
 function E:SetThrottle(t) self.thr = t end
 function E:SetSteering(s) self.steer = s end
 function E:SetHandbrake(b) self.brake = b end
@@ -99,7 +100,20 @@ local function Realm(client)
     local function Write(v) wire[#wire + 1] = v end
     local function Bits(v, bits) assert(v >= 0 and v < 2 ^ bits, "overflow") Write(v) end
     local function Read() cursor = cursor + 1 return wire[cursor] end
-    env.receivers = {}
+    env.receivers, env.hooks, env.shot, env.lines, env.marks = {}, {}, nil, {}, {}
+    env.RealTime = function() return now end
+    env.LocalPlayer = function() return admin end
+    env.EyeAngles = function() return { y = 0 } end
+    env.MOUSE_LEFT, env.MOUSE_RIGHT = 107, 108
+    env.GetRenderTarget = function(name, w, h) return { GetName = function() return name end, Width = function() return w end, Height = function() return h end } end
+    env.CreateMaterial = function() end
+    env.render = { PushRenderTarget = function() end, PopRenderTarget = function() end, Clear = function() end, RenderView = function(v) env.shot = v end }
+    env.draw = { NoTexture = function() end, SimpleTextOutlined = function() end }
+    env.surface = {
+        SetDrawColor = function() end, SetMaterial = function() end, DrawTexturedRect = function() end,
+        DrawTexturedRectRotated = function(x, y, w, h, r) table.insert(env.lines, { x = x, y = y, w = w, r = r }) end,
+        DrawPoly = function(p) table.insert(env.marks, p) end
+    }
     env.isbool = function(v) return type(v) == "boolean" end
     env.HSVToColor = function(h) return h end
     env.SortedPairs = pairs
@@ -153,7 +167,7 @@ local function Realm(client)
     }
     env.file = { CreateDir = function() end, Exists = function(p) return p ~= "models/fehlt.mdl" end, Read = function(p) return files[p] end, Write = function(p, d) files[p] = d end }
     env.game = { GetMap = function() return "test" end }
-    env.hook = { Add = function() end }
+    env.hook = { Add = function(event, id, f) env.hooks[event] = f end }
     env.timer = { Create = function(name, delay, reps, f) timers[name] = { at = now + delay, delay = delay, reps = reps, f = f } end }
     env.concommand = { Add = function(name, f) commands[name] = f end, Run = function(p, name) commands[name](p) end }
     env.player = { GetAll = function() return players end }
@@ -321,6 +335,51 @@ Step(60)
 assert(Names().Jeep and Names().Jalopy)
 jalopy:Remove()
 jeep:Remove()
+
+local map
+for _, p in ipairs(panels) do if rawget(p, "OnMouseWheeled") then map = p end end
+local cl = world.cl
+local function Frame()
+    cl.lines, cl.marks, cl.shot = {}, {}, nil
+    map:Paint(800, 600)
+    cl.hooks.RenderScene()
+end
+local function InPicture(p)
+    local o = cl.shot.ortho
+    return (p.x - cl.shot.origin.x - o.left) / (o.right - o.left) * 800, 600 - (p.y - cl.shot.origin.y - o.top) / (o.bottom - o.top) * 600
+end
+local function HasLine(a, b)
+    local x1, y1 = InPicture(a)
+    local x2, y2 = InPicture(b)
+    for _, l in ipairs(cl.lines) do
+        if math.abs(l.x - (x1 + x2) / 2) < 0.01 and math.abs(l.y - (y1 + y2) / 2) < 0.01 and math.abs(l.w - math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)) < 0.01 then return true end
+    end
+end
+Frame()
+assert(cl.shot and #cl.marks == Count(T.Cars) + 1 and #cl.lines == 12)
+for i, p in ipairs(corners) do
+    local x, y = InPicture(p)
+    assert(x > 0 and x < 800 and y > 0 and y < 600 and HasLine(p, corners[i % 4 + 1]), "route and picture must line up")
+end
+for c in pairs(T.Cars) do
+    local x, y, hit = InPicture(c.pos)
+    for _, m in ipairs(cl.marks) do hit = hit or math.abs((m[1].x * 7 + (m[2].x + m[3].x) / 2 * 11) / 18 - x) < 0.01 and math.abs((m[1].y * 7 + (m[2].y + m[3].y) / 2 * 11) / 18 - y) < 0.01 end
+    assert(hit, "car marker is off")
+end
+Frame()
+assert(not cl.shot, "the picture must only render on change")
+map:OnMouseWheeled(1)
+map.CursorPos = function() return 100, 100 end
+map:OnMousePressed(107)
+map:OnCursorMoved(180, 60)
+map:OnMouseReleased()
+map:OnCursorMoved(500, 500)
+Frame()
+assert(HasLine(corners[1], corners[2]) and HasLine(corners[2], corners[3]), "zoom and drag must keep both in line")
+map:OnMousePressed(108)
+Frame()
+assert(InPicture(corners[3]) < 800)
+print("Karte: Routen und " .. #cl.marks - 1 .. " Autos deckungsgleich mit dem Bild")
 
 local view = Find("DListView")
 Click("Nur markierte fahren lassen")

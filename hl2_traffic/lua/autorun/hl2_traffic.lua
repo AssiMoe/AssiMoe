@@ -3,11 +3,11 @@ AddCSLuaFile()
 local MAX_NODES = 2000
 local MAX_LINKS = 7
 local RECORD_STEP = 250
-local KMH = 10.94
 
 HL2Traffic = HL2Traffic or {}
 local T = HL2Traffic
 T.Nodes = T.Nodes or {}
+T.KMH = 10.94
 
 T.GeneralFields = {
     { key = "max", label = "Anzahl Autos", min = 1, max = 40, default = 10 },
@@ -106,6 +106,7 @@ end
 
 util.AddNetworkString("hl2_traffic")
 util.AddNetworkString("hl2_traffic_admin")
+util.AddNetworkString("hl2_traffic_cars")
 file.CreateDir("hl2_traffic")
 
 local path = "hl2_traffic/" .. game.GetMap() .. ".json"
@@ -414,7 +415,7 @@ local function Drive(car, state)
         dist = pos:Distance(aim)
     end
 
-    local target = math.min((tune.speed > 0 and tune.speed or cfg.speed) * KMH, CornerSpeed(rel.y / math.max(math.sqrt(rel.x * rel.x + rel.y * rel.y), 1)))
+    local target = math.min((tune.speed > 0 and tune.speed or cfg.speed) * T.KMH, CornerSpeed(rel.y / math.max(math.sqrt(rel.x * rel.x + rel.y * rel.y), 1)))
 
     local after = nodes[state.after]
     if after then
@@ -591,6 +592,24 @@ local function SetActive(op, selected, jeeps)
     return true
 end
 
+local function SendCars(ply)
+    local active = {}
+    for car in pairs(cars) do
+        if IsValid(car) then
+            table.insert(active, {
+                name = car.VehicleName,
+                pos = car:GetPos(),
+                yaw = car:GetAngles().y + 90,
+                speed = car:GetVelocity():Length()
+            })
+        end
+    end
+
+    net.Start("hl2_traffic_cars")
+    net.WriteTable(active)
+    net.Send(ply)
+end
+
 net.Receive("hl2_traffic_admin", function(_, ply)
     if not ply:IsAdmin() then
         ply:ChatPrint("[Traffic] Nur für Admins.")
@@ -598,6 +617,10 @@ net.Receive("hl2_traffic_admin", function(_, ply)
     end
 
     local op, data = net.ReadString(), net.ReadTable()
+    if op == "map" then
+        SendCars(ply)
+        return
+    end
 
     if op == "general" or op == "start" then
         Sanitize(T.GeneralFields, data, cfg)
