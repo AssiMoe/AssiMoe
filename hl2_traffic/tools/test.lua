@@ -71,6 +71,9 @@ end
 local P = {}
 P.__index = function(_, k) return P[k] or (k:find("^%u") and function() end or nil) end
 function P:SetText(t) self.text = t end
+function P:GetText() return self.text end
+function P:SetVisible(v) self.visible = v end
+function P:IsVisible() return self.visible end
 function P:SetMinMax(a, b) self.min, self.max = a, b end
 function P:SetMax(b) self.max = b end
 function P:SetValue(v) self.value = self.min and math.max(self.min, math.min(self.max, v)) or v end
@@ -79,7 +82,8 @@ function P:GetChecked() return self.value end
 function P:Clear() self.lines, self.selected = {}, {} end
 function P:GetLines() return self.lines end
 function P:GetSelected() return self.selected end
-function P:AddLine(...) local l = setmetatable({ cells = { ... } }, P) table.insert(self.lines, l) return l end
+function P:AddLine(...) local l = setmetatable({ cells = { ... }, Columns = {} }, P) table.insert(self.lines, l) return l end
+function P:GetColumnText(i) return self.cells[i] end
 function P:SetColumnText(i, t) self.cells[i] = t end
 function P:Select(car)
     for _, l in ipairs(self.lines) do if l.car == car then self.selected = { l } self:OnRowSelected(1, l) return l end end
@@ -93,6 +97,9 @@ local function Find(text, nth)
     error("no panel " .. text)
 end
 local function Click(text) Find(text):DoClick() end
+local function Each(name, ...)
+    for _, p in ipairs(panels) do if rawget(p, name) then p[name](p, ...) end end
+end
 
 local function Realm(client)
     local cursor = 0
@@ -100,7 +107,7 @@ local function Realm(client)
     local function Write(v) wire[#wire + 1] = v end
     local function Bits(v, bits) assert(v >= 0 and v < 2 ^ bits, "overflow") Write(v) end
     local function Read() cursor = cursor + 1 return wire[cursor] end
-    env.receivers, env.hooks, env.shot, env.lines, env.marks = {}, {}, nil, {}, {}
+    env.receivers, env.hooks, env.shot, env.lines, env.marks, env.texts = {}, {}, nil, {}, {}, {}
     env.RealTime = function() return now end
     env.LocalPlayer = function() return admin end
     env.EyeAngles = function() return { y = 0 } end
@@ -108,8 +115,10 @@ local function Realm(client)
     env.GetRenderTarget = function(name, w, h) return { GetName = function() return name end, Width = function() return w end, Height = function() return h end } end
     env.CreateMaterial = function() end
     env.render = { PushRenderTarget = function() end, PopRenderTarget = function() end, Clear = function() end, RenderView = function(v) env.shot = v end }
-    env.draw = { NoTexture = function() end, SimpleTextOutlined = function() end }
+    env.draw = { NoTexture = function() end, SimpleTextOutlined = function() end, SimpleText = function(t) env.texts[t] = true end, WordBox = function() end, RoundedBox = function() end }
+    env.derma = { DefineSkin = function() end }
     env.surface = {
+        CreateFont = function() end, DrawRect = function() end, DrawOutlinedRect = function() end,
         SetDrawColor = function() end, SetMaterial = function() end, DrawTexturedRect = function() end,
         DrawTexturedRectRotated = function(x, y, w, h, r) table.insert(env.lines, { x = x, y = y, w = w, r = r }) end,
         DrawPoly = function(p) table.insert(env.marks, p) end
@@ -120,10 +129,14 @@ local function Realm(client)
     env.NumModelSkins = function() return 3 end
     env.ScrW, env.ScrH = function() return 1920 end, function() return 1080 end
     env.RunConsoleCommand = function(name) commands[name](admin) end
-    env.Derma_Query = function(_, _, _, yes) yes() end
-    env.vgui = { Create = function(class) local p = setmetatable({ class = class, valid = true, lines = {}, selected = {} }, P) panels[#panels + 1] = p return p end }
+    env.vgui = { Create = function(class)
+        local part = setmetatable({}, P)
+        local p = setmetatable({ class = class, valid = true, lines = {}, selected = {}, Label = part, TextArea = part, AddColumn = function() return setmetatable({ Header = part }, P) end }, P)
+        panels[#panels + 1] = p
+        return p
+    end }
     env.AddCSLuaFile = function() end
-    env.Vector, env.Color, env.Angle = Vec, function() end, function(p, y, r) return { p = p, y = y, r = r } end
+    env.Vector, env.Color, env.Angle = Vec, function(r, g, b) return { r = r, g = g, b = b } end, function(p, y, r) return { p = p, y = y, r = r } end
     env.IsValid = function(e) return type(e) == "table" and e.valid == true end
     env.CurTime = function() return now end
     env.MOVETYPE_VPHYSICS = 6
@@ -236,7 +249,7 @@ local function Start(max, kmh)
     commands.hl2_traffic_menu()
     Find("Anzahl Autos"):SetValue(max)
     Find("Tempo (km/h)"):SetValue(kmh)
-    Click("Übernehmen und Traffic starten")
+    Click("TRAFFIC STARTEN")
 end
 local function OffRoute(T, pos)
     local best = math.huge
@@ -340,7 +353,9 @@ local map
 for _, p in ipairs(panels) do if rawget(p, "OnMouseWheeled") then map = p end end
 local cl = world.cl
 local function Frame()
-    cl.lines, cl.marks, cl.shot = {}, {}, nil
+    now = now + 1
+    Each("Think")
+    cl.lines, cl.marks, cl.texts, cl.shot = {}, {}, {}, nil
     map:Paint(800, 600)
     cl.hooks.RenderScene()
 end
@@ -380,29 +395,32 @@ map:OnMousePressed(108)
 Frame()
 assert(InPicture(corners[3]) < 800)
 print("Karte: Routen und " .. #cl.marks - 1 .. " Autos deckungsgleich mit dem Bild")
+cl.texts = {}
+Each("Paint", 100, 100)
+assert(cl.texts["LÄUFT"] and cl.texts[Count(T.Cars) .. " / 8"] and cl.texts["50 KM/H"], "the overview must show live values")
 
 local view = Find("DListView")
-Click("Nur markierte fahren lassen")
+Click("NUR DIESE")
 view:Select("Jalopy")
-Click("Nur markierte fahren lassen")
+Click("NUR DIESE")
 Find("Tempo (0 = allgemein)"):SetValue(20)
 Find("Häufigkeit"):SetValue(9)
 Find("Skin (-1 = zufällig)"):SetValue(99)
 Find("Zufällige Farbe"):SetValue(true)
-Click("Für markierte Autos übernehmen")
+Click("FÜR MARKIERTE ÜBERNEHMEN")
 Step(40)
 assert(Names().Jalopy and not Names().Jeep)
 for c in pairs(T.Cars) do assert(c.v < 20 * 10.94 * 1.1 and c.color and c.skin == 2 and c.input == "Lock") end
 assert(view:Select("Jalopy").cells[3] == "An" and view:Select("Jeep").cells[3] == "Aus")
 assert(Find("Tempo (0 = allgemein)"):GetValue() == 0 and view:Select("Jalopy") and Find("Tempo (0 = allgemein)"):GetValue() == 20)
-Click("Markierte aus")
+Click("AUS")
 assert(ply.chat[#ply.chat]:find("Mindestens ein Auto") and view:Select("Jalopy").cells[3] == "An")
 view:Select("Jeep")
-Click("Markierte an")
+Click("AN")
 assert(view:Select("Jeep").cells[3] == "An" and view:Select("Fehlt").cells[3] == "Aus")
 
 Find("Autos abschließen"):SetValue(false)
-Click("Übernehmen")
+Click("EINSTELLUNGEN ÜBERNEHMEN")
 Step(20)
 local taken = next(T.Cars)
 assert(taken.input ~= "Lock")
@@ -442,7 +460,16 @@ assert(Count(T.Cars) > 0, "traffic must resume after a map change")
 tool:Reload({ HitPos = corners[2] })
 assert(Count(T.Nodes) == 3 and #T.Nodes[1].next == 0)
 Synced(T)
-commands.hl2_traffic_clear(ply)
+panels = {}
+commands.hl2_traffic_menu()
+Click("ALLE ROUTEN LÖSCHEN")
+assert(Count(T.Nodes) == 3, "one click must not delete anything")
+now = now + 5
+Each("Think")
+Click("ALLE ROUTEN LÖSCHEN")
+assert(Count(T.Nodes) == 3, "the confirmation must expire")
+Each("Think")
+Click("WIRKLICH ALLE LÖSCHEN?")
 Step(2)
 assert(Count(T.Nodes) == 0 and Count(T.Cars) == 0 and Count(files["hl2_traffic/test.json"].nodes) == 0)
 
