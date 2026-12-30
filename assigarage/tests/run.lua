@@ -278,11 +278,11 @@ advance(2)
 eq(ent.removed, true, "Jobwechsel entfernt das Dienstfahrzeug")
 eq(note(ben), "msg_service_gone", "Meldung nach Jobwechsel")
 
-send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "models/x.mdl", cats = { "Boote" } })
+send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "models/x.mdl", cats = { "Boote" }, jobs = {} })
 send(ben, "spawn", { id = car.id })
 eq(note(ben), "err_category", "Standort nur für seine Kategorien")
-send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "models/x.mdl", cats = {} })
-send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "../cfg/server.cfg", cats = {} })
+send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "models/x.mdl", cats = {}, jobs = {} })
+send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "../cfg/server.cfg", cats = {}, jobs = {} })
 eq(note(chef), "err_input", "nur echte Modelle")
 
 eq(AG.ToolSlot(anna, G.vec(700, 0, 0)), false, "Toolgun nur für Superadmin")
@@ -293,6 +293,53 @@ eq(#place.slots, 1, "andere Figur unverändert")
 AG.ToolRemove(chef, G.vec(9310, 0, 0))
 eq(#AG.Places()[2].slots, 0, "Toolgun löscht Platz")
 eq(AG.ToolRemove(chef, G.vec(20000, 0, 0)), false, "nichts zu löschen")
+
+local function job(id, kind, jobs, name)
+    send(chef, "plsave", { id = id, name = name or "Wache", kind = kind, model = "models/x.mdl", cats = {}, jobs = jobs })
+end
+local station = AG.Places()[2]
+job(station.id, "job", {})
+eq(note(chef), "err_input", "Job-Garage braucht einen Job")
+job(station.id, "job", { "Tuner" })
+eq(station.kind, "job", "Job-Garage gespeichert")
+AG.ToolSlot(chef, G.vec(9300, 0, 0))
+send(chef, "vadd", { price = 0, keys = { "ent:gtav_infernus" } })
+send(chef, "vsave", { key = "ent:gtav_infernus", name = "Streife", cat = "Dienst", price = 0, model = "", service = true, jobs = {}, ranks = {} })
+ben.pos = G.vec(9000, 0, 0)
+seen[ben] = {}
+AG.OpenPlace(ben, station.id)
+eq(note(ben), "err_job", "falscher Job kommt nicht in die Job-Garage")
+eq(last(ben, "state"), nil, "Menü bleibt zu")
+ben.team = 2
+AG.OpenPlace(ben, station.id)
+eq(last(ben, "state").place.job, true, "richtiger Job kommt rein")
+eq(last(ben, "state").wallet, ben.money, "Bargeld wird angezeigt")
+eq(#last(ben, "state").service, 2, "Dienstfahrzeuge im Angebot")
+send(ben, "spawn", { id = car.id })
+eq(note(ben), "err_private", "keine eigenen Fahrzeuge an der Job-Garage")
+send(ben, "service", { key = "ent:gtav_infernus" })
+eq(note(ben), "msg_spawned", "Dienstfahrzeug an der Job-Garage")
+ent = AG.GetVehicles(ben)[1]
+send(ben, "store", { id = AG.Active[ent].id })
+eq(note(ben), "msg_stored", "Dienstfahrzeug zurückgegeben")
+send(ben, "service", { key = "ent:gtav_infernus" })
+ent = AG.GetVehicles(ben)[1]
+ben.team = 1
+advance(4)
+eq(ent.removed, true, "Fahrzeug ohne eigene Jobliste verschwindet mit dem Job der Garage")
+eq(last(ben, "state").place, nil, "Jobwechsel beendet den Zutritt")
+send(ben, "service", { key = "ent:gtav_infernus" })
+eq(note(ben), "err_place", "nach Jobwechsel kein Ausparken")
+ben.pos = G.vec(0, 0, 0)
+AG.OpenPlace(ben, place.id)
+AG.Config.general.jobonly = true
+send(ben, "service", { key = "ent:gtav_infernus" })
+eq(note(ben), "err_jobonly", "Schalter sperrt Dienstfahrzeuge an normalen Garagen")
+AG.Config.general.jobonly = false
+job(place.id, "both", { "Tuner" }, "Hafen")
+AG.OpenPlace(ben, place.id)
+eq(note(ben), "err_job", "auch normale Standorte lassen sich auf Jobs begrenzen")
+job(place.id, "both", {}, "Hafen")
 
 send(chef, "give", { sid = anna.sid, key = "ent:odd_hover" })
 local gift = AG.Rows(anna.sid)[2]
@@ -307,18 +354,21 @@ advance(120)
 eq(ent.removed, true, "danach eingeparkt")
 anna.removed = nil
 
-send(chef, "general", { owned = 1, out = 1, sell = 50, repair = 10, tow = 0, radius = 500, leave = 0, transfer = false, state = true, lock = false })
+send(chef, "general", { owned = 1, out = 1, sell = 50, repair = 10, tow = 0, radius = 500, leave = 0, transfer = false, state = true, lock = false, jobonly = false })
 eq(AG.Config.general.sell, 50, "Regeln gespeichert")
-send(chef, "general", { owned = 0, out = 1, sell = 50, repair = 10, tow = 0, radius = 500, leave = 0, transfer = false, state = true, lock = false })
+send(chef, "general", { owned = 0, out = 1, sell = 50, repair = 10, tow = 0, radius = 500, leave = 0, transfer = false, state = true, lock = false, jobonly = false })
 eq(AG.Config.general.owned, 1, "ungültige Regeln verworfen")
 AG.OpenPlace(anna, place.id)
 send(anna, "buy", { key = "source:airtug", price = 10000, color = -1 })
 eq(note(anna), "err_limit", "Garage voll")
 
+files["assigarage/config.json"] = files["assigarage/config.json"]:gsub('"jobonly":%s*false,?', ""):gsub(",(%s*})", "%1")
 files = boot(false, files)
 eq(AG.Config.general.sell, 50, "Regeln überstehen den Neustart")
+eq(AG.Config.general.jobonly, false, "alte Regeldatei bekommt den neuen Schalter")
+eq(AG.Places()[2].jobs[1], "Tuner", "Job-Garage übersteht den Neustart")
 eq(AG.Row(car.id).sid, ben.sid, "Besitz übersteht den Neustart")
-send(chef, "general", { owned = 9, out = 1, sell = 50, repair = 10, tow = 0, radius = 500, leave = 0, transfer = true, state = true, lock = false })
+send(chef, "general", { owned = 9, out = 1, sell = 50, repair = 10, tow = 0, radius = 500, leave = 0, transfer = true, state = true, lock = false, jobonly = false })
 AG.OpenPlace(anna, 1)
 money = anna.money
 send(anna, "buy", { key = "source:airtug", price = 10000, color = -1 })

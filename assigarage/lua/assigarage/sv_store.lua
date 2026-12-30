@@ -14,7 +14,8 @@ local defaults = {
     leave = 5,
     transfer = true,
     state = true,
-    lock = true
+    lock = true,
+    jobonly = false
 }
 
 function AG.LoadConfig()
@@ -49,7 +50,7 @@ function AG.LoadConfig()
     end
     for _, places in pairs(AG.Config.maps) do
         for _, place in ipairs(places) do
-            place.cats, place.slots = place.cats or {}, place.slots or {}
+            place.cats, place.slots, place.jobs = place.cats or {}, place.slots or {}, place.jobs or {}
         end
     end
     if not raw then AG.SaveConfig() end

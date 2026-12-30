@@ -8,7 +8,12 @@ local BURST, REFILL = 12, 4
 local PLACE_RANGE = 300 * 300
 local NEAR = 600 * 600
 local OFFER_TIME = 300
-local KINDS = { both = true, dealer = true, garage = true }
+local KINDS = {
+    both = { dealer = true, garage = true, service = true },
+    dealer = { dealer = true },
+    garage = { garage = true, service = true },
+    job = { service = true }
+}
 
 local sessions = {}
 local buckets = {}
@@ -46,13 +51,18 @@ end
 local function currentPlace(ply)
     local session = sessions[ply]
     local place = session and session.place and AG.Place(session.place)
-    if place and distance(ply, place) <= PLACE_RANGE then return place end
+    if place and distance(ply, place) <= PLACE_RANGE and AG.HasJob(ply, place.jobs) then return place end
+end
+
+local function provides(place, use)
+    if use == "service" and AG.Config.general.jobonly and place.kind ~= "job" then return false end
+    return KINDS[place.kind][use] == true
 end
 
 local function placeFor(ply, use)
     local place = currentPlace(ply)
-    if place and place.kind ~= (use == "dealer" and "garage" or "dealer") then return place end
-    fail(ply, "err_place")
+    if place and provides(place, use) then return place end
+    fail(ply, not place and "err_place" or use == "service" and "err_jobonly" or place.kind == "job" and "err_private" or "err_place")
 end
 
 local function near(ply, place, ent)
@@ -111,8 +121,12 @@ local function buildState(ply)
         near = {}
     }
     if place then
-        state.place = { id = place.id, name = place.name, dealer = place.kind ~= "garage", garage = place.kind ~= "dealer", cats = place.cats }
+        state.place = {
+            id = place.id, name = place.name, cats = place.cats,
+            dealer = provides(place, "dealer"), garage = provides(place, "garage"), service = provides(place, "service"), job = place.kind == "job"
+        }
     end
+    if not AG.Free() then state.wallet = ply:getDarkRPVar("money") end
 
     for key, entry in SortedPairs(AG.Config.vehicles) do
         if not AG.Allowed(ply, entry) then
@@ -121,12 +135,14 @@ local function buildState(ply)
             state.service[#state.service + 1] = { key = key }
         end
     end
-    for _, item in ipairs(state.service) do
+    for i = #state.service, 1, -1 do
+        local item = state.service[i]
         for ent, info in pairs(AG.Active) do
             if info.service and info.sid == sid and info.key == item.key and IsValid(ent) then
                 item.id, item.locked, item.health, item.fuel = info.id, info.locked, info.health, info.fuel
             end
         end
+        if place and not item.id and not (provides(place, "service") and AG.Serves(place, AG.Config.vehicles[item.key])) then table.remove(state.service, i) end
     end
 
     for id, offer in pairs(offers) do
@@ -194,6 +210,8 @@ local function pushAll()
 end
 
 local function open(ply, placeId)
+    local place = placeId and AG.Place(placeId)
+    if place and not AG.HasJob(ply, place.jobs) then return fail(ply, "err_job", table.concat(place.jobs, ", ")) end
     sessions[ply] = { place = placeId }
     push(ply, "auto")
 end
@@ -307,7 +325,7 @@ function handlers.spawn(ply, data)
 end
 
 function handlers.service(ply, data)
-    local place = placeFor(ply, "garage")
+    local place = placeFor(ply, "service")
     if not place then return end
     local entry = isstring(data.key) and AG.Config.vehicles[data.key]
     if not entry or not entry.service or not AG.Allowed(ply, entry) then return fail(ply, "err_denied") end
@@ -325,10 +343,10 @@ local function ownLive(ply, data)
 end
 
 function handlers.store(ply, data)
-    local place = placeFor(ply, "garage")
-    if not place then return end
     local ent, info = ownLive(ply, data)
     if not ent then return fail(ply, "err_input") end
+    local place = placeFor(ply, info.service and "service" or "garage")
+    if not place then return end
     if not near(ply, place, ent) then return fail(ply, "err_far") end
     if AG.Occupied(ent) then return fail(ply, "err_occupied") end
     AG.Despawn(ent)
@@ -453,7 +471,7 @@ function admin.general(_, data)
         radius = whole(data.radius, 100, 10000),
         leave = whole(data.leave, 0, 1440)
     }
-    for _, key in ipairs({ "transfer", "state", "lock" }) do
+    for _, key in ipairs({ "transfer", "state", "lock", "jobonly" }) do
         if type(data[key]) == "boolean" then new[key] = data[key] end
     end
     if table.Count(new) ~= table.Count(AG.Config.general) then return false end
@@ -523,7 +541,7 @@ local function addPlace(place, name)
     if not name then return false end
     local places, id = AG.Places(), 1
     for _, other in ipairs(places) do id = math.max(id, other.id + 1) end
-    place.id, place.name, place.kind, place.cats, place.slots = id, name, "both", {}, {}
+    place.id, place.name, place.kind, place.cats, place.jobs, place.slots = id, name, "both", {}, {}, {}
     place.model = "models/humans/group01/male_07.mdl"
     places[#places + 1] = place
     AG.SpawnNPCs()
@@ -542,10 +560,10 @@ local function onPlace(action)
 end
 
 admin.plsave = onPlace(function(_, place, data)
-    local name, model, cats = line(data.name, 1, 40), modelPath(data.model), names(data.cats)
-    if not name or not cats or not KINDS[data.kind] then return false end
+    local name, model, cats, jobs = line(data.name, 1, 40), modelPath(data.model), names(data.cats), names(data.jobs, isTeam)
+    if not name or not cats or not jobs or not KINDS[data.kind] or (data.kind == "job" and #jobs == 0) then return false end
     if not model or not file.Exists(model, "GAME") then return false end
-    place.name, place.model, place.cats, place.kind = name, model, cats, data.kind
+    place.name, place.model, place.cats, place.jobs, place.kind = name, model, cats, jobs, data.kind
 end)
 
 admin.plmove = onPlace(function(ply, place)

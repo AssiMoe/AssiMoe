@@ -33,8 +33,12 @@ function AG.Pay(ply, amount)
     if amount ~= 0 and not AG.Free() then ply:addMoney(amount) end
 end
 
+function AG.HasJob(ply, jobs)
+    return #jobs == 0 or table.HasValue(jobs, team.GetName(ply:Team()))
+end
+
 function AG.Allowed(ply, entry)
-    if #entry.jobs > 0 and not table.HasValue(entry.jobs, team.GetName(ply:Team())) then return false end
+    if not AG.HasJob(ply, entry.jobs) then return false end
     if #entry.ranks == 0 then return true end
     local group = ply:GetUserGroup()
     for _, rank in ipairs(entry.ranks) do
@@ -345,6 +349,7 @@ function AG.Spawn(ply, place, key, row)
         key = key,
         name = row and row.name ~= "" and row.name or entry and entry.name or src.name,
         service = row == nil,
+        jobs = table.Copy(place.jobs),
         health = row and row.health or 100,
         fuel = row and row.fuel or 100,
         color = row and row.color or -1,
@@ -469,7 +474,7 @@ local function watch(ent, info, now)
     end
 
     local entry = AG.Config.vehicles[info.key]
-    local fired = info.service and ply and not (entry and entry.service and AG.Allowed(ply, entry))
+    local fired = info.service and ply and not (entry and entry.service and AG.Allowed(ply, entry) and AG.HasJob(ply, info.jobs))
     if fired then AG.Notify(ply, "msg_service_gone", 1, info.name) end
     if fired or (info.gone and now - info.gone >= AG.Config.general.leave * 60) then AG.Despawn(ent) end
 end

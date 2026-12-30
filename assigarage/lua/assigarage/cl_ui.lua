@@ -1,6 +1,7 @@
 local AG = AssiGarage
 
-local STAGE_LEFT, STAGE_TOP, STAGE_HEIGHT = 0.4, 72, 0.42
+local WALL, FLOOR = Material("vgui/gradient-d"), Material("vgui/gradient-u")
+local SEAM = 0.56
 
 local root, html, stage
 local ready, state, catalog
@@ -45,24 +46,24 @@ end
 
 local function frame(ent)
     local mins, maxs = ent:GetRenderBounds()
-    local center, size = (mins + maxs) / 2, math.max((maxs - mins):Length(), 20)
-    stage:SetFOV(30)
-    stage:SetLookAt(center)
-    stage:SetCamPos(center + Vector(1, 0, 0.28):GetNormalized() * size * 1.75)
+    local size = math.max((maxs - mins):Length(), 20)
+    stage.center = (mins + maxs) / 2
+    stage:SetCamPos(Vector(1, 0, 0.28):GetNormalized() * size * 1.75)
     stage.FarZ = math.max(4096, size * 4)
-    stage.spin = stage.spin or 55
-    ent:SetPos(vector_origin)
 end
 
 local function buildStage()
     stage = vgui.Create("DModelPanel", root)
-    local x, y = html:GetPos()
-    local w, h = html:GetSize()
-    local top = STAGE_TOP * AG.Scale()
-    stage:SetPos(x + w * STAGE_LEFT, y + top)
-    stage:SetSize(w * (1 - STAGE_LEFT), (h - top) * STAGE_HEIGHT)
-    stage:SetCursor("sizewe")
+    stage:SetMouseInputEnabled(false)
+    stage:SetFOV(30)
+    stage:SetLookAt(vector_origin)
+    stage:SetAmbientLight(Color(45, 45, 45))
+    stage:SetDirectionalLight(BOX_FRONT, Color(170, 170, 170))
+    stage:SetDirectionalLight(BOX_LEFT, Color(150, 150, 150))
+    stage:SetDirectionalLight(BOX_RIGHT, Color(70, 70, 70))
+    stage.spin = 55
     stage.LayoutEntity = function(self, ent)
+        if self.dragX and not input.IsMouseDown(MOUSE_LEFT) then self.dragX = nil end
         if self.dragX then
             local mouse = gui.MouseX()
             self.spin = self.spin + (mouse - self.dragX) * 0.4
@@ -70,15 +71,10 @@ local function buildStage()
         else
             self.spin = self.spin + FrameTime() * 12
         end
-        ent:SetAngles(Angle(0, self.spin, 0))
-    end
-    stage.OnMousePressed = function(self)
-        self.dragX = gui.MouseX()
-        self:MouseCapture(true)
-    end
-    stage.OnMouseReleased = function(self)
-        self.dragX = nil
-        self:MouseCapture(false)
+        local angle = Angle(0, self.spin, 0)
+        local offset = LocalToWorld(self.center, angle_zero, vector_origin, angle)
+        ent:SetAngles(angle)
+        ent:SetPos(-offset)
     end
     stage:Hide()
 end
@@ -93,6 +89,8 @@ local bridge = {
     preview = function(data)
         if not IsValid(stage) then return end
         if not isstring(data.model) or data.model == "" or not util.IsValidModel(data.model) then return stage:Hide() end
+        stage:SetPos(tonumber(data.x) or 0, tonumber(data.y) or 0)
+        stage:SetSize(tonumber(data.w) or 0, tonumber(data.h) or 0)
         if stage:GetModel() ~= data.model then stage:SetModel(data.model) end
         local ent = stage:GetEntity()
         if not IsValid(ent) then return stage:Hide() end
@@ -100,6 +98,9 @@ local bridge = {
         ent:SetSkin(math.max(0, tonumber(data.skin) or 0))
         stage:SetColor(AG.ToColor(isnumber(data.color) and data.color >= 0 and data.color or 0xFFFFFF))
         stage:Show()
+    end,
+    drag = function()
+        if IsValid(stage) then stage.dragX = gui.MouseX() end
     end,
     sources = function()
         local list = AG.Sources()
@@ -124,18 +125,29 @@ local function open()
     root:SetSize(ScrW(), ScrH())
     root:MakePopup()
     root.Paint = function(_, w, h)
-        surface.SetDrawColor(0, 0, 0, 190)
+        surface.SetDrawColor(0, 0, 0, 255)
         surface.DrawRect(0, 0, w, h)
+        surface.SetDrawColor(58, 58, 58, 255)
+        surface.SetMaterial(WALL)
+        surface.DrawTexturedRect(0, 0, w, h * SEAM)
+        surface.SetDrawColor(38, 38, 38, 255)
+        surface.SetMaterial(FLOOR)
+        surface.DrawTexturedRect(0, h * SEAM, w, h * (1 - SEAM))
     end
 
+    root.Think = function()
+        if not input.IsKeyDown(KEY_ESCAPE) or not gui.IsGameUIVisible() then return end
+        gui.HideGameUI()
+        close()
+    end
+
+    buildStage()
     html = vgui.Create("DHTML", root)
-    html:SetSize(math.min(ScrW() * 0.92, ScrH() * 1.4), ScrH() * 0.84)
-    html:Center()
+    html:SetSize(ScrW(), ScrH())
     html:AddFunction("assi", "send", onMessage)
     html.OnDocumentReady = function(self)
         self:AddFunction("assi", "send", onMessage)
     end
-    buildStage()
     html:SetHTML(AG.HTML)
     html:RequestFocus()
 end

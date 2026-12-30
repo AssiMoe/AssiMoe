@@ -2,6 +2,7 @@ local AG = AssiGarage
 
 local SIGN_RANGE = 700 * 700
 local HINT_RANGE = 200
+local GOLD, GREY = Color(255, 192, 0), Color(180, 180, 180)
 
 local key = CreateClientConVar("assigarage_key", "l", true, false)
 
@@ -15,15 +16,15 @@ end
 
 local function font(name, size)
     surface.CreateFont(name, {
-        font = system.IsWindows() and "Barlow Medium" or "Barlow-Medium.ttf",
+        font = system.IsWindows() and "Barlow Condensed SemiBold" or "BarlowCondensed-SemiBold.ttf",
         size = math.floor(size),
-        weight = 500,
+        weight = 600,
         extended = true
     })
 end
 
 local function fonts()
-    font("AssiGarage_Text", 24 * AG.Scale())
+    font("AssiGarage_Text", 28 * AG.Scale())
     font("AssiGarage_Sign", 96)
     font("AssiGarage_Small", 48)
 end
@@ -33,9 +34,18 @@ hook.Add("OnScreenSizeChanged", "AssiGarage", fonts)
 function AG.DrawSign(ent)
     if ent:GetPos():DistToSqr(EyePos()) > SIGN_RANGE then return end
     local angle = Angle(0, EyeAngles().y - 90, 90)
-    cam.Start3D2D(ent:GetPos() + Vector(0, 0, 88), angle, 0.06)
-        draw.SimpleTextOutlined(ent:GetNWString("AssiGarageName", ""), "AssiGarage_Sign", 0, 0, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, 3, color_black)
-        draw.SimpleTextOutlined(AG.L("kind_" .. ent:GetNWString("AssiGarageKind", "both")), "AssiGarage_Small", 0, 4, Color(210, 210, 210), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 2, color_black)
+    local name, kind = ent:GetNWString("AssiGarageName", ""), AG.L("kind_" .. ent:GetNWString("AssiGarageKind", "both"))
+    cam.Start3D2D(ent:GetPos() + Vector(0, 0, 92), angle, 0.06)
+        surface.SetFont("AssiGarage_Small")
+        local small = surface.GetTextSize(kind)
+        surface.SetFont("AssiGarage_Sign")
+        local wide = math.max(surface.GetTextSize(name), small) + 80
+        surface.SetDrawColor(0, 0, 0, 235)
+        surface.DrawRect(-wide / 2, -110, wide, 170)
+        surface.SetDrawColor(GOLD)
+        surface.DrawRect(-wide / 2, 60, wide, 8)
+        draw.SimpleText(name, "AssiGarage_Sign", 0, -8, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM)
+        draw.SimpleText(kind, "AssiGarage_Small", 0, -4, GREY, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
     cam.End3D2D()
 end
 
@@ -63,7 +73,7 @@ hook.Add("HUDPaint", "AssiGarage", function()
     if ent:GetNWString("AssiGarageSid", "") == ply:SteamID64() then
         text = AG.L(locked and "hud_unlock" or "hud_lock", string.upper(key:GetString()))
     end
-    draw.SimpleTextOutlined(text, "AssiGarage_Text", x, y + step, Color(210, 210, 210), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, color_black)
+    draw.SimpleTextOutlined(text, "AssiGarage_Text", x, y + step, GREY, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, color_black)
 end)
 
 hook.Add("HUDDrawDoorData", "AssiGarage", function(ent)
@@ -93,7 +103,7 @@ hook.Add("PostDrawTranslucentRenderables", "AssiGarage", function(depth, sky)
     for _, place in ipairs(heldUntil > CurTime() and held or places) do
         for index, slot in ipairs(place.slots) do
             local pos, angle = Vector(slot.x, slot.y, slot.z), Angle(0, slot.yaw, 0)
-            render.DrawWireframeBox(pos, angle, Vector(-100, -45, 0), Vector(100, 45, 60), Color(218, 41, 28), true)
+            render.DrawWireframeBox(pos, angle, Vector(-100, -45, 0), Vector(100, 45, 60), GOLD, true)
             render.DrawLine(pos + Vector(0, 0, 30), pos + Vector(0, 0, 30) + angle:Forward() * 140, color_white, true)
             cam.Start3D2D(pos + Vector(0, 0, 75), Angle(0, EyeAngles().y - 90, 90), 0.2)
                 draw.SimpleTextOutlined(place.name .. " " .. index, "AssiGarage_Small", 0, 0, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, 2, color_black)

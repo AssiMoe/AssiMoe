@@ -12,6 +12,15 @@ Händler, Garage und Verwaltung für Garry's Mod. DarkRP ist optional, ohne Dark
 
 Figuren und Plätze gehen auch mit der Toolgun (Kategorie **AssiGarage**): Linksklick setzt, Rechtsklick löscht den Ausparkplatz, `R` öffnet das Menü. Ein Platz gehört immer zur nächsten Figur.
 
+## Job-Garagen
+
+1. **Angebot**: Fahrzeug auf **Dienstfahrzeug** stellen. Jobs dort nur wählen, wenn es nicht jeder Job der Garage bekommen soll.
+2. **Standorte**: Figur aufstellen, Art **Job-Garage**, Jobs wählen, speichern, Ausparkplatz anlegen.
+
+Nur die gewählten Jobs können die Figur benutzen, und es gibt dort nur Dienstfahrzeuge. Beim Jobwechsel verschwindet das Fahrzeug. Unter **Regeln** sperrt **Dienstfahrzeuge nur an Job-Garagen** sie an allen anderen Standorten.
+
+Auch Händler und normale Garagen lassen sich auf Jobs begrenzen, zum Beispiel ein Händler nur für Mechaniker.
+
 ## Fahrzeuge
 
 | Basis | Schaden und Tank werden gemerkt |
@@ -31,9 +40,9 @@ Farbe und Skin werden immer gemerkt. Stühle erscheinen nicht in der Liste.
 |---|---|
 | Angebot | Name, Kategorie, Preis, Vorschaumodell, Jobs, Ränge, Verkauf oder Dienstfahrzeug |
 | Hinzufügen | alles, was auf dem Server installiert ist, auch bis zu 200 auf einmal |
-| Standorte | Händler, Garage oder beides, Figur, Kategorien, Ausparkplätze |
+| Standorte | Händler, Garage, beides oder Job-Garage, Jobs, Figur, Kategorien, Ausparkplätze |
 | Spieler | Fahrzeuge ansehen, zurückholen, reparieren, löschen, schenken, auch offline über die SteamID64 |
-| Regeln | Limits, Verkaufswert, Reparatur, Abschleppen, Abstand, Verhalten beim Verlassen, Handel, Schaden, Schloss |
+| Regeln | Limits, Verkaufswert, Reparatur, Abschleppen, Abstand, Verhalten beim Verlassen, Handel, Schaden, Schloss, Dienstfahrzeuge |
 
 Dienstfahrzeuge kosten nichts, gehören niemandem und verschwinden beim Jobwechsel.
 
@@ -48,7 +57,7 @@ Regeln, Angebot und Standorte liegen in `garrysmod/data/assigarage/config.json`,
 ## Andere Addons
 
 - **AssiCustoms** erkennt die Garage von selbst. Jedes Fahrzeug hat sein eigenes Tuning, beim Handel wandert es mit.
-- **Stadtwerke**: Fahrzeug als Dienstfahrzeug mit dem Job Stadtwerke anlegen. In der `config.lua` von Stadtwerke dann `Vehicle = false` setzen.
+- **Stadtwerke**: Fahrzeug als Dienstfahrzeug mit dem Job Stadtwerke anlegen oder eine Job-Garage dafür aufstellen. In der `config.lua` von Stadtwerke dann `Vehicle = false` setzen.
 
 Funktionen (Server):
 
@@ -73,7 +82,7 @@ Dienstfahrzeuge haben eine negative `id`.
 
 ## Design
 
-Vorlage `ferrari` aus [awesome-design-md](https://github.com/VoltAgent/awesome-design-md), ohne Logos oder Marken. Schrift: Barlow, Copyright 2017 The Barlow Project Authors, [SIL Open Font License 1.1](http://scripts.sil.org/OFL), auf lateinische Zeichen gekürzt.
+Vorlage `lamborghini` aus [awesome-design-md](https://github.com/VoltAgent/awesome-design-md), ohne Logos oder Marken. Schriften: Barlow und Barlow Condensed, Copyright 2017 The Barlow Project Authors, [SIL Open Font License 1.1](http://scripts.sil.org/OFL), auf lateinische Zeichen gekürzt.
 
 ## Test
 
