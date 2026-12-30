@@ -1,0 +1,8 @@
+{
+    "title": "HL2 Traffic",
+    "type": "tool",
+    "tags": [ "roleplay", "fun" ],
+    "ignore": [
+        "tools/*"
+    ]
+}
