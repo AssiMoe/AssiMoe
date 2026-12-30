@@ -1,10 +1,11 @@
 local config = Stadtwerke.Config
 local METER = 0.01905
 
-local blue, ink, muted = Color(15, 98, 254), Color(22, 22, 22, 235), Color(198, 198, 198)
+local orange, ink, muted = Color(242, 106, 15), Color(23, 25, 26, 240), Color(200, 204, 206)
 
-surface.CreateFont("Stadtwerke_Text", { font = "Roboto", size = math.max(16, ScreenScale(6)), extended = true })
-surface.CreateFont("Stadtwerke_Small", { font = "Roboto", size = math.max(14, ScreenScale(5)), extended = true })
+local font = system.IsWindows() and "Bahnschrift" or "Roboto"
+surface.CreateFont("Stadtwerke_Text", { font = font, size = math.max(18, ScreenScale(7)), weight = 700, extended = true })
+surface.CreateFont("Stadtwerke_Small", { font = font, size = math.max(14, ScreenScale(5)), extended = true })
 
 local prop
 local function model(id)
@@ -51,19 +52,17 @@ hook.Add("PostDrawTranslucentRenderables", "Stadtwerke", function(depth, skybox)
     render.SetBlend(1)
 end)
 
-local function label(text, sub, x, y, accent)
+local function label(text, sub, x, y, hot)
     surface.SetFont("Stadtwerke_Text")
     local width, height = surface.GetTextSize(text)
     surface.SetFont("Stadtwerke_Small")
     local subWidth, subHeight = surface.GetTextSize(sub)
     local w, h = math.max(width, subWidth) + 24, height + subHeight + 14
     x = x - w / 2
-    surface.SetDrawColor(ink)
+    surface.SetDrawColor(hot and orange or ink)
     surface.DrawRect(x, y, w, h)
-    surface.SetDrawColor(accent)
-    surface.DrawRect(x, y, 3, h)
-    draw.SimpleText(text, "Stadtwerke_Text", x + 12, y + 6, color_white)
-    draw.SimpleText(sub, "Stadtwerke_Small", x + 12, y + 7 + height, muted)
+    draw.SimpleText(text, "Stadtwerke_Text", x + 12, y + 6, hot and ink or color_white)
+    draw.SimpleText(sub, "Stadtwerke_Small", x + 12, y + 7 + height, hot and ink or muted)
 end
 
 function Stadtwerke.DrawTool(weapon)
@@ -77,19 +76,19 @@ function Stadtwerke.DrawTool(weapon)
         local w = ScreenScale(100)
         draw.SimpleText(kind.name .. " wird repariert", "Stadtwerke_Text", x, y - 10, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM)
         surface.SetDrawColor(ink)
-        surface.DrawRect(x - w / 2, y, w, 8)
-        surface.SetDrawColor(blue)
-        surface.DrawRect(x - w / 2, y, w * progress, 8)
+        surface.DrawRect(x - w / 2, y, w, 12)
+        surface.SetDrawColor(orange)
+        surface.DrawRect(x - w / 2, y, w * progress, 12)
     elseif target then
         local tool = config.Types[target:GetKind()].tool
         local ready = tool == weapon:GetItem()
-        label(ready and "Linke Maustaste halten" or "Falsches Werkzeug", ready and "Reparieren" or "Du brauchst: " .. Stadtwerke.Items[tool].name, x, y, blue)
+        label(ready and "Linke Maustaste halten" or "Falsches Werkzeug", ready and "Reparieren" or "Du brauchst: " .. Stadtwerke.Items[tool].name, x, y, ready)
     end
 
     local name = item and item.name or "Leere Hände"
     if item and item.carry then name = weapon:GetCount() .. " × " .. name end
     label(name, item and item.carry and "Linksklick stellt auf, E sammelt ein" or item and "Rechtsklick: Aufträge" or "Werkzeug liegt im Kofferraum",
-        x, ScrH() * 0.9, blue)
+        x, ScrH() * 0.9)
 end
 
 hook.Add("HUDPaint", "Stadtwerke", function()
@@ -103,14 +102,14 @@ hook.Add("HUDPaint", "Stadtwerke", function()
             if pos.visible then
                 local distance = math.Round(center:Distance(EyePos()) * METER) .. " m"
                 local mine = ent:GetWorker() == ply
-                label(config.Types[ent:GetKind()].name, mine and distance .. ", dein Auftrag" or distance, pos.x, pos.y, mine and blue or color_white)
+                label(config.Types[ent:GetKind()].name, mine and distance .. ", dein Auftrag" or distance, pos.x, pos.y, mine)
             end
         end
     end
 
     local trace = ply:GetEyeTrace()
     if trace.HitPos:DistToSqr(EyePos()) < 130 * 130 and Stadtwerke.Trunk(ply, trace.Entity) then
-        label("Kofferraum", "E zum Öffnen", ScrW() / 2, ScrH() * 0.55, blue)
+        label("Kofferraum", "E zum Öffnen", ScrW() / 2, ScrH() * 0.55, true)
     end
 end)
 
@@ -121,24 +120,24 @@ local function close()
     root, html, car, trunk, last, ready = nil, nil, nil, nil, nil, nil
 end
 
-local function send(action, value)
-    if action == "close" then return timer.Simple(0, close) end
-    if action == "ready" then
-        ready = true
-        return
-    end
-    net.Start("stadtwerke_action")
+local function run(func, value)
+    local json = string.gsub(util.TableToJSON(value), "\226\128[\168\169]", " ")
+    html:QueueJavascript(func .. "(" .. json .. ");")
+end
+
+local function manage(action, index, value)
+    net.Start("stadtwerke_admin")
     net.WriteString(tostring(action))
-    net.WriteString(tostring(value or ""))
+    net.WriteUInt(tonumber(index) or 0, 13)
+    net.WriteString(tostring(value))
     net.SendToServer()
 end
 
 local function uses(id)
     local names = {}
-    for _, kind in pairs(config.Types) do
+    for _, kind in SortedPairs(config.Types) do
         if kind.tool == id then names[#names + 1] = kind.name end
     end
-    table.sort(names)
     return table.concat(names, ", ")
 end
 
@@ -149,7 +148,7 @@ local function itemList()
         list[i] = {
             id = item.id,
             name = item.name,
-            info = not item.carry and "Für " .. uses(item.id) or item.carry == 1 and "Einzeln tragbar" or "Bis zu " .. item.carry .. " auf einmal",
+            info = "Für " .. uses(item.id),
             stock = trunk.stock[item.id],
             max = item.stock,
             barrier = item.carry ~= nil,
@@ -160,47 +159,93 @@ local function itemList()
     return list
 end
 
-local function orderList()
+local function objectList()
     local ply, list = LocalPlayer(), {}
     for _, ent in ipairs(ents.FindByClass("stadtwerke_objekt")) do
-        if ent:GetBroken() then
-            local kind, worker = config.Types[ent:GetKind()], ent:GetWorker()
-            list[#list + 1] = {
-                id = ent:EntIndex(),
-                name = kind.name,
-                tool = Stadtwerke.Items[kind.tool].name,
-                pay = DarkRP.formatMoney(kind.pay),
-                distance = math.Round(ent:GetPos():Distance(ply:GetPos()) * METER),
-                mine = worker == ply,
-                worker = IsValid(worker) and worker ~= ply and worker:Nick() or nil
-            }
-        end
+        local kind, worker = config.Types[ent:GetKind()], ent:GetWorker()
+        list[#list + 1] = {
+            id = ent:EntIndex(),
+            number = ent:GetNumber(),
+            kind = ent:GetKind(),
+            name = kind.name,
+            broken = ent:GetBroken(),
+            tool = Stadtwerke.Items[kind.tool].name,
+            time = kind.time,
+            pay = DarkRP.formatMoney(kind.pay),
+            distance = math.Round(ent:GetPos():Distance(ply:GetPos()) * METER),
+            mine = worker == ply,
+            worker = IsValid(worker) and worker:Nick() or nil
+        }
+    end
+    table.sort(list, function(a, b) return a.number < b.number end)
+    return list
+end
+
+local function orderList(objects)
+    local list = {}
+    for _, object in ipairs(objects) do
+        if object.broken then list[#list + 1] = object end
     end
     table.sort(list, function(a, b)
+        if a.mine ~= b.mine then return a.mine end
         if a.distance ~= b.distance then return a.distance < b.distance end
-        return a.id < b.id
+        return a.number < b.number
     end)
     return list
 end
 
-local function refresh()
-    local json = util.TableToJSON({ items = trunk and itemList(), orders = orderList() })
-    json = string.gsub(json, "\226\128[\168\169]", " ")
-    -- Nur bei Änderung neu zeichnen, sonst verschluckt der Neuaufbau Klicks
-    if json == last then return end
-    last = json
-    html:QueueJavascript("render(" .. json .. ");")
+local function adminData(objects)
+    local data = { objects = objects, kinds = {}, settings = {} }
+    for id, kind in SortedPairs(config.Types) do
+        data.kinds[#data.kinds + 1] = { id = id, name = kind.name }
+    end
+    for i, entry in ipairs(Stadtwerke.Settings) do
+        data.settings[i] = { id = entry.id, name = entry.name, min = entry.min, max = entry.max, normal = entry.default, value = entry.target[entry.field] }
+    end
+    local prop = LocalPlayer():GetEyeTrace().Entity
+    if IsValid(prop) and Stadtwerke.Convertible[prop:GetClass()] then
+        data.prop = { id = prop:EntIndex(), model = prop:GetModel() }
+    end
+    return data
 end
 
-function Stadtwerke.Open(newCar, newTrunk)
-    if not Stadtwerke.IsWorker(LocalPlayer()) then return end
-    if IsValid(root) and newCar == car then
+local function refresh()
+    local ply, objects = LocalPlayer(), objectList()
+    local data = {
+        items = trunk and itemList(),
+        orders = Stadtwerke.IsWorker(ply) and orderList(objects) or nil,
+        admin = ply:IsSuperAdmin() and adminData(objects) or nil
+    }
+    -- Nur bei Änderung neu zeichnen, sonst verschluckt der Neuaufbau Klicks
+    local json = util.TableToJSON(data)
+    if json == last then return end
+    last = json
+    run("render", data)
+end
+
+function Stadtwerke.Open(view, newCar, newTrunk)
+    local ply = LocalPlayer()
+    if not Stadtwerke.IsWorker(ply) and not ply:IsSuperAdmin() then return end
+    if IsValid(root) and newCar and newCar == car then
         trunk = newTrunk
         if ready then refresh() end
         return
     end
     close()
     car, trunk = newCar, newTrunk
+
+    local function send(action, value)
+        if action == "close" then return timer.Simple(0, close) end
+        if action == "ready" then
+            html:QueueJavascript("show('" .. view .. "');")
+            ready = true
+            return
+        end
+        net.Start("stadtwerke_action")
+        net.WriteString(tostring(action))
+        net.WriteString(tostring(value or ""))
+        net.SendToServer()
+    end
 
     root = vgui.Create("EditablePanel")
     root:SetSize(ScrW(), ScrH())
@@ -212,18 +257,21 @@ function Stadtwerke.Open(newCar, newTrunk)
     root.OnMousePressed = close
 
     html = vgui.Create("DHTML", root)
-    html:SetSize(math.min(ScrW() * 0.92, math.max(900, ScrH())), math.min(ScrH() * 0.92, math.max(750, ScrH() * 0.72)))
+    html:SetSize(math.min(ScrW() * 0.92, math.max(1080, ScrH() * 1.05)), math.min(ScrH() * 0.92, math.max(680, ScrH() * 0.72)))
     html:Center()
     html:AddFunction("sw", "send", send)
+    html:AddFunction("sw", "manage", manage)
     html.OnDocumentReady = function(self)
         self:AddFunction("sw", "send", send)
+        self:AddFunction("sw", "manage", manage)
     end
     html:SetHTML(Stadtwerke.HTML)
     html:RequestFocus()
 
-    local ply, nextRefresh = LocalPlayer(), 0
+    local nextRefresh = 0
     root.Think = function()
-        if gui.IsGameUIVisible() or not ply:Alive() or not Stadtwerke.IsWorker(ply) or (car and not Stadtwerke.Trunk(ply, car)) then
+        local allowed = Stadtwerke.IsWorker(ply) or ply:IsSuperAdmin()
+        if gui.IsGameUIVisible() or not ply:Alive() or not allowed or (car and not Stadtwerke.Trunk(ply, car)) then
             return close()
         end
         if not ready or nextRefresh > RealTime() then return end
@@ -234,5 +282,23 @@ end
 
 net.Receive("stadtwerke_trunk", function()
     local newCar = net.ReadEntity()
-    Stadtwerke.Open(newCar, util.JSONToTable(net.ReadString()))
+    Stadtwerke.Open("items", newCar, util.JSONToTable(net.ReadString()))
+end)
+
+net.Receive("stadtwerke_admin", function()
+    local text = net.ReadString()
+    if ready then run("note", { text = text }) else chat.AddText(orange, "[Stadtwerke] ", color_white, text) end
+end)
+
+net.Receive("stadtwerke_config", function()
+    Stadtwerke.Apply(util.JSONToTable(net.ReadString()) or {})
+end)
+
+hook.Add("InitPostEntity", "Stadtwerke", function()
+    net.Start("stadtwerke_config")
+    net.SendToServer()
+end)
+
+concommand.Add("stadtwerke_admin", function()
+    if LocalPlayer():IsSuperAdmin() then Stadtwerke.Open("admin") end
 end)

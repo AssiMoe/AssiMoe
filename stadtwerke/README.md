@@ -6,26 +6,35 @@ DarkRP-Job mit Wartungsaufträgen, Kofferraum, Werkzeug und Absperrungen.
 
 Ordner `stadtwerke` nach `garrysmod/addons/` kopieren und den Server neu starten. Der Job und der Dienstwagen registrieren sich selbst.
 
-## Wartungsobjekte platzieren (Superadmin)
+## Verwaltung (Superadmin)
 
-Prop spawnen, ausrichten, anschauen und in die Konsole:
+Prop spawnen, ausrichten, anschauen und `!stadtwerke` in den Chat schreiben, oder `stadtwerke_admin` in die Konsole. Dort legst du Anlagen an, springst hin, löst Störungen aus, behebst oder löschst sie. Außerdem stellst du Lohn, Dauer, Abstände und Stückzahlen ein.
+
+Die Einstellungen werden gespeichert und gelten sofort für alle. Sie haben Vorrang vor den Startwerten in der `config.lua`.
+
+Dasselbe geht auch direkt über die Konsole, immer für das, was du gerade anschaust:
 
 | Befehl | Wirkung |
 |---|---|
 | `stadtwerke_add strom` | macht das Prop zum Stromkasten, ebenso `laterne` und `wasser` |
-| `stadtwerke_remove` | löscht das angeschaute Objekt |
-| `stadtwerke_break` | löst am angeschauten Objekt sofort eine Störung aus |
+| `stadtwerke_remove` | löscht die Anlage |
+| `stadtwerke_break` | löst sofort eine Störung aus |
+| `stadtwerke_fix` | behebt die Störung ohne Lohn |
 
-Die Objekte werden pro Map gespeichert. Bewegliche und dynamische Props der Map gehen auch, statische Deko nicht.
+Die Anlagen werden pro Map gespeichert. Bewegliche und dynamische Props der Map gehen auch, statische Deko nicht.
 
 ## Spielablauf
 
 1. Ans Heck eines Fahrzeugs stellen, das einem Stadtwerker gehört, und E drücken: Kofferraum.
-2. Rechtsklick mit dem Werkzeug: Aufträge ansehen und annehmen.
+2. Rechtsklick mit dem Werkzeug: Aufträge ansehen und unterschreiben.
 3. Mit dem passenden Werkzeug die linke Maustaste halten, bis der Balken voll ist.
 4. Absperrungen mit Linksklick aufstellen, mit E einsammeln.
 
-Preise, Zeiten, Stückzahlen, Modelle und Dienstwagen stehen in `lua/stadtwerke/config.lua`.
+Job, Modelle, Dienstwagen und Startwerte stehen in `lua/stadtwerke/config.lua`.
+
+## Symbole
+
+[Material Design Icons](https://github.com/Templarian/MaterialDesign) von Pictogrammers, Apache License 2.0.
 
 ## Test
 

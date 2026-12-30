@@ -45,7 +45,7 @@ end
 
 function SWEP:SecondaryAttack()
     self:SetNextSecondaryFire(CurTime() + 0.5)
-    if CLIENT and IsFirstTimePredicted() then Stadtwerke.Open() end
+    if CLIENT and IsFirstTimePredicted() then Stadtwerke.Open("orders") end
 end
 
 function SWEP:PrimaryAttack()

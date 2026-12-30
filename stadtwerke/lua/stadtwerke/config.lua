@@ -1,7 +1,7 @@
 Stadtwerke.Config = {
     Job = {
         name = "Stadtwerke",
-        color = Color(15, 98, 254),
+        color = Color(242, 106, 15),
         model = { "models/player/Group01/male_07.mdl", "models/player/Group01/female_02.mdl" },
         description = [[Du hältst die Stadt am Laufen.
 Repariere Stromkästen, Laternen und Wasserleitungen.
@@ -19,6 +19,10 @@ Rechtsklick mit dem Werkzeug zeigt die Aufträge.]],
     -- Dienstwagen im F4-Menü, false schaltet ihn ab
     Vehicle = { name = "Jeep", model = "models/buggy.mdl", price = 500 },
 
+    -- Öffnet für Superadmins die Verwaltung
+    ChatCommand = "!stadtwerke",
+
+    -- Zahlen ab hier sind Startwerte, die Verwaltung im Spiel überschreibt sie
     BreakInterval = 120,
     MaxBroken = 3,
     ClaimTime = 300,

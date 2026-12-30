@@ -28,6 +28,7 @@ def boot():
     lua.globals().py = lua.table_from({
         "query": query,
         "json": lambda value: json.dumps(plain(value)),
+        "parse": lambda text: lua.table_from(json.loads(text)) if text.startswith("{") else None,
         "read": lambda path: (LUA / path).read_text(encoding="utf-8"),
     })
     lua.execute(r"""
@@ -42,6 +43,8 @@ function Color(r, g, b) return { r = r, g = g, b = b } end
 function AddCSLuaFile() end
 function ErrorNoHalt(text) error(text) end
 function include(path) return assert(loadstring(py.read(path), "@" .. path))() end
+function string.Trim(t) return (t:match("^%s*(.-)%s*$")) end
+function SortedPairs(t) local k, i = table.GetKeys(t), 0 return function() i = i + 1 return k[i], t[k[i]] end end
 function table.GetKeys(t) local k = {} for key in pairs(t) do k[#k + 1] = key end table.sort(k) return k end
 
 local vector = {}
@@ -104,7 +107,7 @@ function make(class, fields)
     ent.ang = ent.ang or Angle()
     if ent.SetupDataTables then
         ent:SetupDataTables()
-        ent.nwBroken, ent.nwWorker, ent.nwItem, ent.nwCount, ent.nwDone = false, NULL, "", 0, 0
+        ent.nwBroken, ent.nwWorker, ent.nwItem, ent.nwCount, ent.nwDone, ent.nwNumber = false, NULL, "", 0, 0, 0
     end
     return ent
 end
@@ -118,22 +121,25 @@ function Entity(index) return world[index] or NULL end
 player = { GetAll = function() return players end }
 game = { GetMap = function() return "rp_o'test" end }
 hook = { Add = function(name, _, f) hooks[name] = f end }
-timer = { Create = function(name, _, _, f) timers[name] = f end }
+timer = { Create = function(name, delay, _, f) timers[name], interval = f, delay end, Adjust = function(_, delay) interval = delay end }
 concommand = { Add = function(name, f) commands[name] = f end }
 sql = { Query = function(t) return py.query(t) end, LastError = function() return "" end, SQLStr = function(t) return "'" .. tostring(t):gsub("'", "''") .. "'" end }
-util = { AddNetworkString = function() end, TableToJSON = function(v) return py.json(v) end, TraceLine = function() return ground end }
-local inbox
+util = { AddNetworkString = function() end, TableToJSON = function(v) return py.json(v) end, JSONToTable = function(t) return py.parse(t) end, TraceLine = function() return ground end }
+local inbox, message
+out = {}
 net = {
-    Start = function() end, WriteEntity = function() end, Send = function() end,
-    WriteString = function(t) trunk = t end,
+    Start = function(name) message = name end, WriteEntity = function() end, Send = function(target) out[message].to = target end,
+    WriteString = function(t) out[message] = { text = t } if message == "stadtwerke_trunk" then trunk = t end end,
     Receive = function(name, f) receivers[name] = f end,
-    ReadString = function() return table.remove(inbox, 1) end
+    ReadString = function() return table.remove(inbox, 1) end,
+    ReadUInt = function() return table.remove(inbox, 1) end
 }
 DarkRP = {
     createJob = function(_, job) assert(job.command and job.model and job.weapons) return 7 end,
     createVehicle = function(v) assert(v.allowed[1] == 7) end,
     notify = function(_, _, _, text) notes[#notes + 1] = text end,
-    formatMoney = function(n) return "$" .. n end
+    formatMoney = function(n) return "$" .. n end,
+    findEmptyPos = function(pos) return pos end
 }
 function worker(super)
     local ply = make("player", { player = true, team = 7, money = 0, keys = false, pos = Vector(0, -120, 0), aim = NULL, chat = {} })
@@ -147,6 +153,7 @@ function worker(super)
     function ply:Give(class) self.weapon = make(class) self.weapon.GetOwner = function() return ply end return self.weapon end
     function ply:SelectWeapon() end
     function ply:SetAnimation() end
+    function ply:ConCommand(text) self.command = text end
     function ply:ChatPrint(text) self.chat[#self.chat + 1] = text end
     function ply:KeyDown() return self.keys end
     function ply:GetShootPos() return self.pos end
@@ -159,6 +166,11 @@ end
 function act(ply, action, value, wait)
     now, inbox = now + (wait or 1), { action, value or "" }
     receivers.stadtwerke_action(64, ply)
+end
+function manage(ply, action, ent, value)
+    now, inbox, out.stadtwerke_admin = now + 1, { action, ent and ent:EntIndex() or 0, value or "" }, nil
+    receivers.stadtwerke_admin(64, ply)
+    return out.stadtwerke_admin and out.stadtwerke_admin.text
 end
 function hold(ply, seconds)
     ply.keys = true
@@ -286,7 +298,40 @@ assert(not strom:GetBroken() and a.money == 250 and strom:GetWorker() == NULL)
 hold(a, 30) assert(a.money == 250)
 a.aim = wasser a.team = 1 act(a, "take", "rohrzange") a.weapon:SetItem("rohrzange") hold(a, 30)
 assert(wasser:GetBroken() and a.money == 250)
+a.team = 7
+
+-- Verwaltung: nur Superadmin
+for _, action in ipairs({ "add", "remove", "break", "fix", "visit" }) do assert(manage(a, action, strom, "strom") == nil) end
+assert(manage(a, "set", nil, '{"strom.pay": 9999}') == nil and config.Types.strom.pay == 250)
+assert(not strom:GetBroken() and wasser:GetBroken() and #objects() == 2)
+assert(hooks.PlayerSay(a, "!stadtwerke") == nil and hooks.PlayerSay(boss, "hallo") == nil)
+assert(hooks.PlayerSay(boss, " !Stadtwerke ") == "" and boss.command == "stadtwerke_admin")
+
+manage(boss, "break", strom) assert(strom:GetBroken())
+act(a, "claim", tostring(strom:EntIndex()))
+assert(manage(boss, "break", strom) == "Die Anlage ist schon gestört." and strom:GetWorker() == a)
+manage(boss, "fix", strom) assert(not strom:GetBroken() and strom:GetWorker() == NULL and a.money == 250)
+strom.pos = Vector(700, 0, 0) manage(boss, "visit", strom) assert(boss.pos.x == 700)
+for _, action in ipairs({ "remove", "break", "fix", "visit" }) do manage(boss, action, a) manage(boss, action) end
+assert(a:IsValid() and #objects() == 2 and manage(boss, "quatsch", strom) == nil)
+manage(boss, "add", make("prop_physics", { model = "models/d.mdl" }), "laterne") assert(#objects() == 3)
+assert(manage(boss, "remove", objects()[3]):find("gelöscht") and #objects() == 2)
+
+-- Einstellungen: Grenzen, Verteilung, Rückkehr zum Startwert
+assert(manage(boss, "set", nil, "kaputt"):find("Nichts"))
+assert(manage(boss, "set", nil, '{"strom.pay": -1, "strom.time": 0, "interval": 5, "pylone.stock": 2.5, "claim": "x", "Job": 1}'):find("Nichts"))
+assert(manage(boss, "set", nil, '{"strom.pay": "400", "interval": 60, "pylone.stock": 2, "wasser.pay": 1}') == "4 Werte gespeichert.")
+assert(config.Types.strom.pay == 400 and interval == 60 and out.stadtwerke_config.to == players)
+assert(manage(boss, "set", nil, '{"wasser.pay": 300}') == "1 Wert gespeichert.")
+out.stadtwerke_config = nil
+receivers.stadtwerke_config(0, b) assert(out.stadtwerke_config.text:find('"strom.pay": 400'))
+out.stadtwerke_config = nil
+receivers.stadtwerke_config(0, b) assert(out.stadtwerke_config == nil)
+hooks.PlayerUse(a, car)
+for _ = 1, 4 do act(a, "take", "pylone") end
+assert(a.weapon:GetCount() == 2)
 """)
+assert [r["id"] for r in db.execute("SELECT id FROM stadtwerke_config ORDER BY id")] == ["interval", "pylone.stock", "strom.pay"]
 
 again = boot()
 again.execute(r"""
@@ -295,6 +340,7 @@ mapEnts[1234] = original
 hooks.InitPostEntity()
 local list = ents.FindByClass("stadtwerke_objekt")
 assert(#list == 2 and original.removed)
-assert(list[1]:GetKind() == "strom" and list[1].model == "models/o'neil.mdl" and list[1].pos.x == 1.5)
+assert(Stadtwerke.Config.Types.strom.pay == 400 and Stadtwerke.Config.Types.wasser.pay == 300 and interval == 60)
+assert(list[1]:GetNumber() == 1 and list[1]:GetKind() == "strom" and list[1].model == "models/o'neil.mdl" and list[1].pos.x == 1.5)
 """)
 print("OK")

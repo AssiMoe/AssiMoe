@@ -1,9 +1,10 @@
 local config = Stadtwerke.Config
 local WEAPON = "weapon_stadtwerke"
-local convertible = { prop_physics = true, prop_physics_multiplayer = true, prop_dynamic = true, prop_dynamic_override = true }
 
 util.AddNetworkString("stadtwerke_trunk")
 util.AddNetworkString("stadtwerke_action")
+util.AddNetworkString("stadtwerke_admin")
+util.AddNetworkString("stadtwerke_config")
 
 local function query(text, ...)
     local result = sql.Query(string.format(text, ...))
@@ -24,6 +25,27 @@ query([[CREATE TABLE IF NOT EXISTS stadtwerke_objekte (
     ang TEXT NOT NULL,
     mapid INTEGER NOT NULL
 )]])
+query("CREATE TABLE IF NOT EXISTS stadtwerke_config (id TEXT PRIMARY KEY, value INTEGER NOT NULL)")
+
+for _, row in ipairs(query("SELECT * FROM stadtwerke_config") or {}) do
+    Stadtwerke.Apply({ [row.id] = row.value })
+end
+
+local function sendConfig(target)
+    local values = {}
+    for _, entry in ipairs(Stadtwerke.Settings) do
+        values[entry.id] = entry.target[entry.field]
+    end
+    net.Start("stadtwerke_config")
+    net.WriteString(util.TableToJSON(values))
+    net.Send(target)
+end
+
+net.Receive("stadtwerke_config", function(_, ply)
+    if ply.StadtwerkeSynced then return end
+    ply.StadtwerkeSynced = true
+    sendConfig(ply)
+end)
 
 local function spawnObject(id, kind, model, pos, ang)
     local ent = ents.Create("stadtwerke_objekt")
@@ -31,7 +53,7 @@ local function spawnObject(id, kind, model, pos, ang)
     ent:SetPos(pos)
     ent:SetAngles(ang)
     ent:SetKind(kind)
-    ent.RowID = id
+    ent:SetNumber(id)
     ent:Spawn()
 end
 
@@ -156,10 +178,13 @@ function actions.claim(ply, index)
     if IsValid(ent) and ent:GetClass() == "stadtwerke_objekt" then Stadtwerke.Claim(ent, ply) end
 end
 
-net.Receive("stadtwerke_action", function(length, ply)
-    if length > 512 or (ply.StadtwerkeNext or 0) > CurTime() then return end
-    if not Stadtwerke.IsWorker(ply) or not ply:Alive() then return end
+local function tooFast(ply)
+    if (ply.StadtwerkeNext or 0) > CurTime() then return true end
     ply.StadtwerkeNext = CurTime() + 0.1
+end
+
+net.Receive("stadtwerke_action", function(length, ply)
+    if length > 512 or tooFast(ply) or not Stadtwerke.IsWorker(ply) or not ply:Alive() then return end
     local action = actions[net.ReadString()]
     if action then action(ply, net.ReadString()) end
 end)
@@ -172,22 +197,17 @@ end
 hook.Add("PlayerDisconnected", "Stadtwerke", clearBarriers)
 hook.Add("OnPlayerChangedTeam", "Stadtwerke", clearBarriers)
 
-local function command(name, callback)
-    concommand.Add("stadtwerke_" .. name, function(ply, _, args)
-        if not IsValid(ply) or not ply:IsSuperAdmin() then return end
-        ply:ChatPrint("[Stadtwerke] " .. callback(ply:GetEyeTrace().Entity, args[1]))
-    end)
-end
-
 local function isObject(ent)
     return IsValid(ent) and ent:GetClass() == "stadtwerke_objekt"
 end
 
-command("add", function(ent, kind)
+local admin = {}
+
+function admin.add(ent, kind)
     if not config.Types[kind or ""] then
         return "So geht es: stadtwerke_add " .. table.concat(table.GetKeys(config.Types), " | ")
     end
-    if not IsValid(ent) or not convertible[ent:GetClass()] then return "Schau dabei ein Prop an." end
+    if not IsValid(ent) or not Stadtwerke.Convertible[ent:GetClass()] then return "Schau dabei ein Prop an." end
 
     local model, pos, ang = ent:GetModel(), ent:GetPos(), ent:GetAngles()
     local saved = query("INSERT INTO stadtwerke_objekte (map, kind, model, pos, ang, mapid) VALUES (%s, %s, %s, %s, %s, %d)",
@@ -197,19 +217,76 @@ command("add", function(ent, kind)
     ent:Remove()
     spawnObject(tonumber(query("SELECT last_insert_rowid() AS id")[1].id), kind, model, pos, ang)
     return config.Types[kind].name .. " gespeichert."
-end)
+end
 
-command("remove", function(ent)
-    if not isObject(ent) then return "Schau dabei ein Stadtwerke-Objekt an." end
-    if query("DELETE FROM stadtwerke_objekte WHERE id = %d", ent.RowID) == false then
+function admin.remove(ent)
+    if not isObject(ent) then return "Schau dabei eine Anlage an." end
+    if query("DELETE FROM stadtwerke_objekte WHERE id = %d", ent:GetNumber()) == false then
         return "Löschen fehlgeschlagen, siehe Serverkonsole."
     end
     ent:Remove()
-    return "Objekt gelöscht."
+    return "Anlage " .. ent:GetNumber() .. " gelöscht."
+end
+
+admin["break"] = function(ent)
+    if not isObject(ent) then return "Schau dabei eine Anlage an." end
+    if ent:GetBroken() then return "Die Anlage ist schon gestört." end
+    Stadtwerke.Break(ent)
+    return "Störung an Anlage " .. ent:GetNumber() .. " ausgelöst."
+end
+
+function admin.fix(ent)
+    if not isObject(ent) then return "Schau dabei eine Anlage an." end
+    ent:SetBroken(false)
+    ent:SetWorker(NULL)
+    return "Störung an Anlage " .. ent:GetNumber() .. " behoben, ohne Lohn."
+end
+
+for name, callback in pairs(admin) do
+    concommand.Add("stadtwerke_" .. name, function(ply, _, args)
+        if not IsValid(ply) or not ply:IsSuperAdmin() then return end
+        ply:ChatPrint("[Stadtwerke] " .. callback(ply:GetEyeTrace().Entity, args[1]))
+    end)
+end
+
+function admin.visit(ent, _, ply)
+    if not isObject(ent) then return "Die Anlage gibt es nicht mehr." end
+    if ply:InVehicle() then ply:ExitVehicle() end
+    ply:SetPos(DarkRP.findEmptyPos(ent:GetPos(), { ply }, 600, 30, Vector(16, 16, 64)))
+    return "Du stehst an Anlage " .. ent:GetNumber() .. "."
+end
+
+function admin.set(_, json)
+    local applied = Stadtwerke.Apply(util.JSONToTable(json) or {})
+    if #applied == 0 then return "Nichts gespeichert, Werte prüfen." end
+    for _, entry in ipairs(applied) do
+        local value = entry.target[entry.field]
+        local saved
+        if value == entry.default then
+            saved = query("DELETE FROM stadtwerke_config WHERE id = %s", str(entry.id))
+        else
+            saved = query("REPLACE INTO stadtwerke_config (id, value) VALUES (%s, %d)", str(entry.id), value)
+        end
+        if saved == false then return "Speichern fehlgeschlagen, siehe Serverkonsole." end
+    end
+    timer.Adjust("stadtwerke_break", config.BreakInterval)
+    sendConfig(player.GetAll())
+    return #applied == 1 and "1 Wert gespeichert." or #applied .. " Werte gespeichert."
+end
+
+net.Receive("stadtwerke_admin", function(length, ply)
+    if length > 16384 or tooFast(ply) or not ply:IsSuperAdmin() then return end
+    local callback = admin[net.ReadString()]
+    if not callback then return end
+    local text = callback(Entity(net.ReadUInt(13)), net.ReadString(), ply)
+    net.Start("stadtwerke_admin")
+    net.WriteString(text)
+    net.Send(ply)
 end)
 
-command("break", function(ent)
-    if not isObject(ent) then return "Schau dabei ein Stadtwerke-Objekt an." end
-    Stadtwerke.Break(ent)
-    return "Störung ausgelöst."
+hook.Add("PlayerSay", "Stadtwerke", function(ply, text)
+    if string.lower(string.Trim(text)) == config.ChatCommand and ply:IsSuperAdmin() then
+        ply:ConCommand("stadtwerke_admin")
+        return ""
+    end
 end)

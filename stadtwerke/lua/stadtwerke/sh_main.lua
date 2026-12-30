@@ -7,6 +7,39 @@ for _, item in ipairs(config.Items) do
     Stadtwerke.Items[item.id] = item
 end
 
+Stadtwerke.Convertible = { prop_physics = true, prop_physics_multiplayer = true, prop_dynamic = true, prop_dynamic_override = true }
+
+Stadtwerke.Settings = {}
+local settings = {}
+local function setting(id, name, target, field, min, max)
+    settings[id] = { id = id, name = name, target = target, field = field, min = min, max = max, default = target[field] }
+    table.insert(Stadtwerke.Settings, settings[id])
+end
+
+setting("interval", "Neue Störung alle (Sekunden)", config, "BreakInterval", 10, 3600)
+setting("broken", "Störungen gleichzeitig", config, "MaxBroken", 1, 50)
+setting("claim", "Auftrag reserviert für (Sekunden)", config, "ClaimTime", 30, 3600)
+for id, kind in SortedPairs(config.Types) do
+    setting(id .. ".pay", kind.name .. ": Lohn", kind, "pay", 0, 100000)
+    setting(id .. ".time", kind.name .. ": Dauer (Sekunden)", kind, "time", 1, 120)
+end
+for _, item in ipairs(config.Items) do
+    setting(item.id .. ".stock", item.name .. ": Stück im Kofferraum", item, "stock", item.carry and 0 or 1, 50)
+end
+
+function Stadtwerke.Apply(values)
+    local applied = {}
+    for id, value in pairs(values) do
+        local entry = settings[id]
+        value = tonumber(value)
+        if entry and value and value == math.floor(value) and value >= entry.min and value <= entry.max then
+            entry.target[entry.field] = value
+            applied[#applied + 1] = entry
+        end
+    end
+    return applied
+end
+
 hook.Add("loadCustomDarkRPItems", "Stadtwerke", function()
     TEAM_STADTWERKE = DarkRP.createJob(config.Job.name, config.Job)
     if config.Vehicle then

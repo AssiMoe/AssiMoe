@@ -10,6 +10,7 @@ function ENT:SetupDataTables()
     self:NetworkVar("String", 0, "Kind")
     self:NetworkVar("Bool", 0, "Broken")
     self:NetworkVar("Entity", 0, "Worker")
+    self:NetworkVar("Int", 0, "Number")
 end
 
 function ENT:FreeFor(ply)
