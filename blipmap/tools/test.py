@@ -1,0 +1,195 @@
+import pathlib
+import sqlite3
+
+from lupa.luajit21 import LuaRuntime
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+lua = LuaRuntime(unpack_returned_tuples=True)
+db = sqlite3.connect(":memory:", isolation_level=None)
+db.row_factory = sqlite3.Row
+
+
+def query(text):
+    rows = db.execute(text).fetchall()
+    return lua.table_from([lua.table_from({k: str(r[k]) for k in r.keys()}) for r in rows]) if rows else None
+
+
+g = lua.globals()
+g.dbquery = query
+g.source = (ROOT / "lua/autorun/blipmap.lua").read_text(encoding="utf-8")
+lua.execute(r"""
+KEY_M, MOUSE_LEFT, MOUSE_RIGHT = 23, 107, 108
+receivers, hooks, drawn, poly, view, options, created = { sv = {}, cl = {} }, {}, {}, nil, nil, {}, {}
+local realm, message, queue = "sv", nil, {}
+local function noop() end
+local function stub(extra) return setmetatable(extra or {}, { __index = function() return noop end }) end
+
+function IsValid(value) return value ~= nil and not rawget(value, "removed") end
+function Color() end
+function Vector(x, y, z) return { x = x, y = y, z = z } end
+function Angle(p, y, r) return { p = p, y = y, r = r } end
+function string.Trim(text) return (text:match("^%s*(.-)%s*$")) end
+function math.Clamp(v, a, b) return math.min(math.max(v, a), b) end
+function math.Round(v) return math.floor(v + 0.5) end
+function math.Distance(a, b, c, d) return math.sqrt((a - c) ^ 2 + (b - d) ^ 2) end
+function ErrorNoHalt(text) error(text) end
+function ScrW() return 1920 end
+function ScrH() return 1080 end
+function Material(path) return { path = path, Width = function() return 16 end, Height = function() return 16 end } end
+util = { AddNetworkString = noop }
+game = { GetMap = function() return "gm_o'test" end }
+sql = {
+    Query = function(text) return dbquery(text) end,
+    QueryValue = function(text) for _, v in pairs(dbquery(text)[1]) do return v end end,
+    LastError = noop,
+    SQLStr = function(text) return "'" .. text:gsub("'", "''") .. "'" end
+}
+hook = { Add = function(name, _, callback) hooks[name] = callback end }
+render = { RenderView = function(data) view = data end }
+surface = stub({ DrawPoly = function(points) poly = points end })
+draw = stub({ SimpleTextOutlined = function(text, _, x, y) drawn[text] = { x = x, y = y - 17 } end })
+mouseDown = false
+input = { GetKeyName = function() return "m" end, IsMouseDown = function() return mouseDown end }
+vgui = { Create = function(class)
+    local panel = { Remove = function(self) self.removed = true end, CursorPos = function() return cursorX, cursorY end,
+        GetValue = function() return typed end, GetSelectedIcon = function() return "icon16/flag_red.png" end }
+    created[class] = stub(panel)
+    return created[class]
+end }
+function DermaMenu()
+    options = {}
+    return stub({ AddOption = function(_, text, callback) options[text] = callback return stub() end })
+end
+
+me = {
+    super = true,
+    IsSuperAdmin = function(self) return self.super end,
+    GetPos = function() return Vector(1000, -500, 0) end,
+    GetAimVector = function() return { Angle = function() return { y = aimYaw } end } end
+}
+function LocalPlayer() return me end
+player = { GetHumans = function() return { me } end }
+
+local function write(value) message[#message + 1] = value end
+local function deliver(to)
+    return function()
+        local from, sent = realm, message
+        realm, queue = to, sent
+        receivers[to][table.remove(sent, 1)](0, me)
+        realm = from
+    end
+end
+local function writeInt(value, bits)
+    assert(value == math.floor(value) and value >= -2 ^ (bits - 1) and value < 2 ^ (bits - 1), value)
+    write(value)
+end
+local function read() return table.remove(queue, 1) end
+net = {
+    Start = function(name) message = { name } end,
+    Receive = function(name, callback) receivers[realm][name] = callback end,
+    WriteString = write, WriteUInt = write, WriteInt = writeInt,
+    ReadString = read, ReadUInt = read, ReadInt = read,
+    Send = deliver("cl"), Broadcast = deliver("cl"), SendToServer = deliver("sv")
+}
+function load_realm(name)
+    realm, SERVER = name, name == "sv"
+    assert(loadstring(source, "@blipmap.lua"))()
+end
+function paint() drawn = {} created.EditablePanel.Paint() end
+function rightclick(x, y) cursorX, cursorY = x, y created.EditablePanel.OnMousePressed(nil, MOUSE_RIGHT) end
+function place(name, x, y)
+    typed = name
+    rightclick(x, y)
+    options["Blip hier setzen"]()
+    created.DButton.DoClick()
+end
+aimYaw = 90
+load_realm("sv")
+load_realm("cl")
+hooks.PlayerButtonDown(me, KEY_M)
+""")
+
+count = lambda: db.execute("SELECT COUNT(*) FROM blipmap").fetchone()[0]
+panel = g.created.EditablePanel
+
+
+def near(point, x, y):
+    return abs(point.x - x) <= 1 and abs(point.y - y) <= 1
+
+
+g.place("Bank's 100% ✓", 1200, 300)
+g.paint()
+assert near(g.drawn["Bank's 100% ✓"], 1200, 300)
+row = db.execute("SELECT * FROM blipmap").fetchone()
+assert (row["map"], row["x"], row["y"]) == ("gm_o'test", 1000 + 240 * 8, -500 + 240 * 8)
+
+ortho = g.view.ortho
+assert (g.view.origin.x, g.view.origin.y) == (1000, -500)
+assert (ortho.left, ortho.right, ortho.top, ortho.bottom) == (-7680, 7680, -4320, 4320)
+
+for yaw, (dx, dy) in {0: (1, 0), 90: (0, -1), 180: (-1, 0), 270: (0, 1)}.items():
+    g.aimYaw = yaw
+    g.paint()
+    p = [g.poly[i] for i in (1, 2, 3)]
+    assert near(p[0], 960 + dx * 11, 540 + dy * 11), yaw
+    assert (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x) > 0, yaw
+
+panel.OnCursorMoved(None, 500, 500)
+g.mouseDown = True
+panel.OnCursorMoved(None, 600, 450)
+g.mouseDown = False
+g.paint()
+assert near(g.drawn["Bank's 100% ✓"], 1300, 250)
+panel.OnMouseWheeled(None, 3)
+g.place("Zoom", 100, 900)
+g.paint()
+assert near(g.drawn["Zoom"], 100, 900)
+
+g.place("  ", 10, 10)
+g.place("x" * 101, 10, 10)
+assert count() == 2
+for name, icon in [("\n", "icon16/a.png"), ("x" * 101, "icon16/a.png"), ("x", "../a.png"), ("x", "icon16/a.vmt")]:
+    lua.execute("net.Start('blipmap_add') net.WriteString(...) net.WriteString((select(2, ...))) net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()", name, icon)
+assert count() == 2
+
+g.me.super = False
+lua.execute("net.Start('blipmap_add') net.WriteString('x') net.WriteString('icon16/a.png') net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()")
+lua.execute("net.Start('blipmap_remove') net.WriteUInt(1, 32) net.SendToServer()")
+g.options = None
+g.rightclick(100, 900)
+assert count() == 2 and g.options is None
+
+g.me.super = True
+g.rightclick(100, 900)
+g.options["Löschen: Zoom"]()
+g.paint()
+assert count() == 1 and g.drawn["Zoom"] is None
+
+db.execute("INSERT INTO blipmap (map, name, icon, x, y) VALUES ('andere', 'Fremd', 'icon16/a.png', 0, 0)")
+g.load_realm("sv")
+g.load_realm("cl")
+g.hooks.InitPostEntity()
+g.hooks.PlayerButtonDown(g.me, 23)
+g.paint()
+assert g.drawn["Bank's 100% ✓"] and g.drawn["Fremd"] is None
+
+panel = g.created.EditablePanel
+removed = lambda p: lua.eval("function(p) return rawget(p, 'removed') == true end")(p)
+assert g.hooks.OnPauseMenuShow() is False and removed(panel)
+assert g.hooks.OnPauseMenuShow() is None
+
+g.hooks.PlayerButtonDown(g.me, 23)
+panel = g.created.EditablePanel
+g.rightclick(100, 900)
+g.options["Blip hier setzen"]()
+panel.OnKeyCodePressed(None, 23)
+assert not removed(panel)
+g.typed = "Zu"
+g.created.DButton.DoClick()
+panel.OnKeyCodePressed(None, 23)
+assert removed(panel)
+g.hooks.PlayerButtonDown(g.me, 23)
+panel = g.created.EditablePanel
+g.hooks.PlayerButtonDown(g.me, 23)
+assert removed(panel)
+print("OK")
