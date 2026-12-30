@@ -1,127 +1,196 @@
 local AG = AssiGarage
 
-local root, html, preview, state, adminData, ready
-local points, pointsAt = nil, 0
+local STAGE_LEFT, STAGE_TOP, STAGE_HEIGHT = 0.4, 72, 0.42
 
-local function german()
-    return GetConVar("gmod_language"):GetString() == "de"
+local root, html, stage
+local ready, state, catalog
+local buffers = {}
+
+local function dictionary()
+    local dict = table.Copy(AG.Lang.en)
+    if GetConVar("gmod_language"):GetString() == "de" then table.Merge(dict, AG.Lang.de) end
+    return dict
 end
 
-function AG.L(key)
-    return (german() and AG.Lang.de or AG.Lang.en)[key] or key
-end
-
-local function send(action, data)
+function AG.Request(action, json)
     net.Start("AssiGarage")
     net.WriteString(action)
-    net.WriteString(data or "{}")
+    net.WriteString(json)
     net.SendToServer()
 end
 
 local function run(func, data)
-    if not IsValid(html) or not ready then return end
+    if not IsValid(html) then return end
     local json = string.gsub(util.TableToJSON(data), "\226\128[\168\169]", " ")
     html:QueueJavascript("AG." .. func .. "(" .. json .. ");")
 end
 
-local function close()
-    if IsValid(root) then root:Remove() end
-    root, html, preview, state, adminData, ready = nil, nil, nil, nil, nil, false
+local function translate(name)
+    if isstring(name) and string.sub(name, 1, 1) == "#" then return language.GetPhrase(string.sub(name, 2)) end
+    return name
 end
 
-local function showModel(model)
-    if not IsValid(preview) then return end
-    if not isstring(model) or not util.IsValidModel(model) then return preview:SetVisible(false) end
-    preview:SetVisible(true)
-    preview:SetModel(model)
-    local mins, maxs = preview.Entity:GetRenderBounds()
-    local size = mins:Distance(maxs)
-    preview:SetLookAt((mins + maxs) / 2)
-    preview:SetCamPos((mins + maxs) / 2 + Vector(size, size, size * 0.4) * 0.75)
-    preview:SetFOV(45)
+local function close()
+    if IsValid(root) then
+        root:Remove()
+        AG.Request("close", "{}")
+    end
+    root, html, stage, ready, state = nil, nil, nil, nil, nil
+end
+
+local function currency()
+    local config = DarkRP and GAMEMODE.Config or {}
+    return { free = DarkRP == nil, sign = config.currency or "$", left = config.currencyLeft ~= false, sep = config.currencyThousandSeparator or "," }
+end
+
+local function frame(ent)
+    local mins, maxs = ent:GetRenderBounds()
+    local center, size = (mins + maxs) / 2, math.max((maxs - mins):Length(), 20)
+    stage:SetFOV(30)
+    stage:SetLookAt(center)
+    stage:SetCamPos(center + Vector(1, 0, 0.28):GetNormalized() * size * 1.75)
+    stage.FarZ = math.max(4096, size * 4)
+    stage.spin = stage.spin or 55
+    ent:SetPos(vector_origin)
+end
+
+local function buildStage()
+    stage = vgui.Create("DModelPanel", root)
+    local x, y = html:GetPos()
+    local w, h = html:GetSize()
+    local top = STAGE_TOP * AG.Scale()
+    stage:SetPos(x + w * STAGE_LEFT, y + top)
+    stage:SetSize(w * (1 - STAGE_LEFT), (h - top) * STAGE_HEIGHT)
+    stage:SetCursor("sizewe")
+    stage.LayoutEntity = function(self, ent)
+        if self.dragX then
+            local mouse = gui.MouseX()
+            self.spin = self.spin + (mouse - self.dragX) * 0.4
+            self.dragX = mouse
+        else
+            self.spin = self.spin + FrameTime() * 12
+        end
+        ent:SetAngles(Angle(0, self.spin, 0))
+    end
+    stage.OnMousePressed = function(self)
+        self.dragX = gui.MouseX()
+        self:MouseCapture(true)
+    end
+    stage.OnMouseReleased = function(self)
+        self.dragX = nil
+        self:MouseCapture(false)
+    end
+    stage:Hide()
+end
+
+local bridge = {
+    ready = function()
+        if ready then return end
+        ready = true
+        run("init", { lang = dictionary(), money = currency(), scale = AG.Scale(), slots = AG.SlotsShown(), catalog = catalog or {}, state = state or {} })
+    end,
+    close = close,
+    preview = function(data)
+        if not IsValid(stage) then return end
+        if not isstring(data.model) or data.model == "" or not util.IsValidModel(data.model) then return stage:Hide() end
+        if stage:GetModel() ~= data.model then stage:SetModel(data.model) end
+        local ent = stage:GetEntity()
+        if not IsValid(ent) then return stage:Hide() end
+        frame(ent)
+        ent:SetSkin(math.max(0, tonumber(data.skin) or 0))
+        stage:SetColor(AG.ToColor(isnumber(data.color) and data.color >= 0 and data.color or 0xFFFFFF))
+        stage:Show()
+    end,
+    sources = function()
+        local list = AG.Sources()
+        for _, item in ipairs(list) do
+            item.name, item.group, item.cat, item.kind, item.class = translate(item.name), translate(item.cat), nil, nil, nil
+        end
+        run("sources", list)
+    end,
+    slots = function(data)
+        AG.ShowSlots(data.on == true and state and state.places or {})
+    end
+}
+
+local function onMessage(action, json)
+    local handler = bridge[action]
+    if not handler then return AG.Request(action, json) end
+    timer.Simple(0, function() handler(util.JSONToTable(json) or {}) end)
 end
 
 local function open()
     root = vgui.Create("EditablePanel")
-    local w, h = math.min(ScrW() * 0.94, 1500), ScrH() * 0.86
-    root:SetSize(w, h)
-    root:Center()
+    root:SetSize(ScrW(), ScrH())
     root:MakePopup()
+    root.Paint = function(_, w, h)
+        surface.SetDrawColor(0, 0, 0, 190)
+        surface.DrawRect(0, 0, w, h)
+    end
 
     html = vgui.Create("DHTML", root)
-    html:SetSize(w * 0.66, h)
-    preview = vgui.Create("DModelPanel", root)
-    preview:SetPos(w * 0.66, 0)
-    preview:SetSize(w * 0.34, h)
-    preview:SetVisible(false)
-    root.Paint = function(_, pw, ph)
-        surface.SetDrawColor(24, 24, 24)
-        surface.DrawRect(0, 0, pw, ph)
+    html:SetSize(math.min(ScrW() * 0.92, ScrH() * 1.4), ScrH() * 0.84)
+    html:Center()
+    html:AddFunction("assi", "send", onMessage)
+    html.OnDocumentReady = function(self)
+        self:AddFunction("assi", "send", onMessage)
     end
-
-    local function message(action, json)
-        timer.Simple(0, function()
-            if action == "close" then return close() end
-            if action == "preview" then return showModel((util.JSONToTable(json) or {}).model) end
-            if action == "ready" then
-                if ready then return end
-                ready = true
-                run("init", { lang = german() and AG.Lang.de or AG.Lang.en })
-                if state then run("state", state) end
-                if adminData then run("admin", adminData) end
-                return
-            end
-            send(action, json)
-        end)
-    end
-    html:AddFunction("assi", "send", message)
-    html.OnDocumentReady = function(self) self:AddFunction("assi", "send", message) end
+    buildStage()
     html:SetHTML(AG.HTML)
     html:RequestFocus()
 end
 
 local receivers = {}
 
-function receivers.state(data)
-    if not IsValid(root) then
-        if not data.tab then return end
-        open()
-    end
-    state = data
-    run("state", data)
-    if data.tab == "admin" then send("admin") end
+function receivers.catalog(data)
+    catalog = data
+    for _, entry in ipairs(catalog) do entry.name, entry.group = translate(entry.name), translate(entry.cat) end
+    if ready then run("catalog", catalog) end
 end
 
-function receivers.admin(data)
-    adminData = data
-    run("admin", data)
+function receivers.state(data)
+    if not data.tab and not IsValid(root) then return end
+    for _, row in ipairs(data.owned or {}) do row.orig = translate(row.orig) end
+    for _, row in ipairs(data.look and data.look.vehicles or {}) do row.orig = translate(row.orig) end
+    if AG.SlotsShown() and data.places then AG.ShowSlots(data.places) end
+
+    local tab = data.tab or (not ready and state and state.tab) or nil
+    state = data
+    state.tab = tab
+    if not IsValid(root) then
+        ready = false
+        open()
+    elseif ready then
+        run("state", state)
+    end
 end
 
 function receivers.msg(data)
-    notification.AddLegacy(AG.L(data.key), data.bad and NOTIFY_ERROR or NOTIFY_GENERIC, 5)
-    surface.PlaySound(data.bad and "buttons/button10.wav" or "buttons/button15.wav")
-end
-
-function receivers.points(data)
-    points, pointsAt = data, CurTime()
+    local money = currency()
+    local args = {}
+    for i, value in ipairs(data.args or {}) do
+        if istable(value) then
+            local text = string.Comma(value.m, money.sep)
+            args[i] = money.left and money.sign .. text or text .. money.sign
+        else
+            args[i] = translate(tostring(value))
+        end
+    end
+    notification.AddLegacy(AG.L(data.key, unpack(args)), data.kind == 1 and NOTIFY_ERROR or NOTIFY_GENERIC, 6)
+    surface.PlaySound(data.kind == 1 and "buttons/button10.wav" or "buttons/button15.wav")
 end
 
 net.Receive("AssiGarage", function()
-    local kind = net.ReadString()
-    local json = util.Decompress(net.ReadData(net.ReadUInt(16)))
+    local kind, last = net.ReadString(), net.ReadBool()
+    local size = net.ReadUInt(16)
+    buffers[kind] = (buffers[kind] or "") .. net.ReadData(size)
+    if not last then return end
+    local json = util.Decompress(buffers[kind])
+    buffers[kind] = nil
     local data = json and util.JSONToTable(json)
     if data and receivers[kind] then receivers[kind](data) end
 end)
 
-hook.Add("PostDrawTranslucentRenderables", "AssiGarage", function()
-    if not points or CurTime() - pointsAt > 2 then return end
-    render.SetColorMaterial()
-    for _, spot in pairs(points.spots or {}) do
-        local pos, ang = Vector(spot.x, spot.y, spot.z), Angle(0, spot.yaw, 0)
-        render.DrawWireframeBox(pos, ang, Vector(-90, -45, 0), Vector(90, 45, 60), Color(218, 41, 28))
-        render.DrawLine(pos + Vector(0, 0, 30), pos + Vector(0, 0, 30) + ang:Forward() * 130, color_white)
-    end
-    for _, npc in pairs(points.npcs or {}) do
-        render.DrawWireframeBox(Vector(npc.x, npc.y, npc.z), angle_zero, Vector(-18, -18, 0), Vector(18, 18, 74), color_white)
-    end
+concommand.Add("assigarage", function()
+    AG.Request("open", "{}")
 end)

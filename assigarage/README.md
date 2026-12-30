@@ -1,46 +1,82 @@
 # AssiGarage
 
-Händler und Garage für Garry's Mod. DarkRP ist optional, ohne DarkRP ist alles kostenlos.
-
-Voraussetzung: Nur die Addons der Fahrzeuge, die du anbieten willst.
-
-## Fahrzeuge
-
-Automatisch erkannt: Source (TDMCars, LW, ...), simfphys, LVS, LFS, Glide, WAC. Alles andere trägst du als eigene Entity-Klasse ein.
+Händler, Garage und Verwaltung für Garry's Mod. DarkRP ist optional, ohne DarkRP ist alles kostenlos.
 
 ## Einrichten
 
-1. Ordner `assigarage` nach `garrysmod/addons/` kopieren, Server neu starten.
-2. Als Superadmin: Toolgun, Kategorie **AssiGarage**. Garage, Händler und Parkplätze setzen. Ohne Parkplatz kann niemand ausparken.
-3. Mit `R` oder `!garage` die Verwaltung öffnen, Fahrzeuge ins Angebot nehmen, Preise, Jobs und Ränge festlegen.
+1. Ordner `assigarage` nach `garrysmod/addons/` kopieren und den Server neu starten.
+2. Als Superadmin `!garage` in den Chat schreiben (oder `assigarage` in die Konsole), dann **Verwaltung** öffnen.
+3. **Hinzufügen**: Fahrzeuge aus der Spawnliste anklicken, Preis eintragen, hinzufügen.
+4. **Standorte**: an die gewünschte Stelle gehen, Namen eintragen, **Hier aufstellen**.
+5. Auf den Parkplatz stellen, in Fahrtrichtung schauen, **Ausparkplatz hier anlegen**. Mit **Plätze einblenden** siehst du sie in der Welt.
 
-## Befehle
+## Fahrzeuge
 
-| Befehl | Wirkung |
+| Basis | Schaden und Tank werden gemerkt |
 |---|---|
-| `!garage` | eigene Fahrzeuge verwalten (Ausparken nur am Garagen-NPC) |
-| `!lock` oder `bind k assigarage_lock` | auf- und abschließen |
+| Source (TDMCars, LW), SligWolf | nur mit SVMod oder VCMod |
+| simfphys | beides |
+| LVS | beides, Tank nur bei Fahrzeugen mit Tank |
+| LFS | Schaden |
+| Glide | Schaden |
+| WAC, SCars und jede andere Entity aus der Spawnliste | nein |
 
-## Anbindungen
+Farbe und Skin werden immer gemerkt. Stühle erscheinen nicht in der Liste.
 
-- AssiCustoms: Tuning wird beim Ausparken geladen.
-- Stadtwerke: Dienstwagen als Dienstfahrzeug mit Job `Stadtwerke` eintragen, der Kofferraum funktioniert.
-- Eigene Addons: `AssiGarage.GetVehicles(ply)` liefert Fahrzeuge samt Position.
+## Verwaltung
 
-| Hook | Argumente |
+| Bereich | Einstellungen |
 |---|---|
-| `AssiGarage_Bought` | ply, key, preis |
-| `AssiGarage_Spawned` | ply, ent, id |
-| `AssiGarage_Stored` | ply, ent, id |
-| `AssiGarage_Sold` | ply, key, erlös |
-| `AssiGarage_VehicleDestroyed` | ply, ent, id, pos |
+| Angebot | Name, Kategorie, Preis, Vorschaumodell, Jobs, Ränge, Verkauf oder Dienstfahrzeug |
+| Hinzufügen | alles, was auf dem Server installiert ist, auch bis zu 200 auf einmal |
+| Standorte | Händler, Garage oder beides, Figur, Kategorien, Ausparkplätze |
+| Spieler | Fahrzeuge ansehen, zurückholen, reparieren, löschen, schenken, auch offline über die SteamID64 |
+| Regeln | Limits, Verkaufswert, Reparatur, Abschleppen, Abstand, Verhalten beim Verlassen, Handel, Schaden, Schloss |
 
-## Daten
+Dienstfahrzeuge kosten nichts, gehören niemandem und verschwinden beim Jobwechsel.
 
-`data/assigarage/config.json`, `data/assigarage/map_<map>.json`, Fahrzeuge in `sv.db`.
+## Schloss
+
+`L` schließt das nächste eigene Fahrzeug auf oder zu, auch von innen. Andere Taste: `assigarage_key k` in die Konsole. Schlüssel und Dietrich von DarkRP funktionieren auch.
+
+## Speicherung
+
+Regeln, Angebot und Standorte liegen in `garrysmod/data/assigarage/config.json`, die Fahrzeuge der Spieler in der `sv.db`. Nach einem Absturz fehlt höchstens die letzte Minute an Schaden und Tank, kein Fahrzeug.
+
+## Andere Addons
+
+- **AssiCustoms** erkennt die Garage von selbst. Jedes Fahrzeug hat sein eigenes Tuning, beim Handel wandert es mit.
+- **Stadtwerke**: Fahrzeug als Dienstfahrzeug mit dem Job Stadtwerke anlegen. In der `config.lua` von Stadtwerke dann `Vehicle = false` setzen.
+
+Funktionen (Server):
+
+| Funktion | Ergebnis |
+|---|---|
+| `AssiGarage.GetOwner(ent)` | Besitzer, auch für Sitze und Räder |
+| `AssiGarage.GetVehicles(ply)` | alle ausgeparkten Fahrzeuge des Spielers, Position über `ent:GetPos()` |
+
+Hooks (Server):
+
+| Hook | Zeitpunkt |
+|---|---|
+| `AssiGarage_CanSpawn(ply, key, id)` | vor dem Ausparken, `false` verhindert es |
+| `AssiGarage_VehicleBought(ply, id, key, preis)` | nach Kauf oder Geschenk, bei Offline-Spielern ist `ply` nil |
+| `AssiGarage_VehicleSpawned(ent, ply, id)` | nach dem Ausparken |
+| `AssiGarage_VehicleStored(ent, ply, id)` | beim Einparken, `ply` kann nil sein |
+| `AssiGarage_VehicleDestroyed(ent, ply, id)` | bei Zerstörung, `ply` kann nil sein |
+| `AssiGarage_VehicleSold(ply, id, key, preis)` | nach dem Verkauf |
+| `AssiGarage_VehicleTransferred(alt, neu, id, preis)` | nach dem Handel |
+
+Dienstfahrzeuge haben eine negative `id`.
+
+## Design
+
+Vorlage `ferrari` aus [awesome-design-md](https://github.com/VoltAgent/awesome-design-md), ohne Logos oder Marken. Schrift: Barlow, Copyright 2017 The Barlow Project Authors, [SIL Open Font License 1.1](http://scripts.sil.org/OFL), auf lateinische Zeichen gekürzt.
 
 ## Test
 
 ```bash
 luajit tests/run.lua .
 ```
+
+Benötigt LuaJIT und SQLite unter Linux.

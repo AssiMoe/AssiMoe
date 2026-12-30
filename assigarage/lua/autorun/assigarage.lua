@@ -1,12 +1,22 @@
 AssiGarage = AssiGarage or {}
 
-local files = { "sh_core", "sv_main", "sv_net", "cl_font", "cl_html", "cl_ui" }
+local root = "assigarage/"
 
 if SERVER then resource.AddSingleFile("resource/fonts/Barlow-Medium.ttf") end
 
-for _, name in ipairs(files) do
-    local path = "assigarage/" .. name .. ".lua"
-    local realm = string.sub(name, 1, 2)
+local function add(name, realm)
+    local path = root .. name
     if SERVER and realm ~= "sv" then AddCSLuaFile(path) end
     if realm == "sh" or (realm == "sv" and SERVER) or (realm == "cl" and CLIENT) then include(path) end
 end
+
+add("sh_core.lua", "sh")
+add("lang/de.lua", "sh")
+add("lang/en.lua", "sh")
+add("sv_store.lua", "sv")
+add("sv_vehicles.lua", "sv")
+add("sv_net.lua", "sv")
+add("cl_font.lua", "cl")
+add("cl_html.lua", "cl")
+add("cl_world.lua", "cl")
+add("cl_ui.lua", "cl")
