@@ -1,7 +1,7 @@
 local T = HL2Traffic
 local config, frame
 local view = {}
-local active, received = {}, 0
+local active, walking, received = {}, {}, 0
 
 local C = {
     canvas = Color(0, 0, 0),
@@ -17,6 +17,7 @@ local C = {
     green = Color(15, 163, 54),
     start = Color(12, 128, 42),
     route = Color(40, 220, 90),
+    path = Color(0, 200, 220),
     blue = Color(60, 150, 255),
     shade = Color(0, 0, 0, 200)
 }
@@ -242,6 +243,7 @@ local function BuildGeneral(parent)
     local cells = AddRow(parent, 92)
     AddCell(cells, "STATUS", function() return config.on and "LÄUFT" or "GESTOPPT", config.on and C.green or C.red end)
     AddCell(cells, "FAHRZEUGE", function() return #active .. " / " .. config.max, C.amber end)
+    AddCell(cells, "FUSSGÄNGER", function() return #walking .. " / " .. config.walkers, C.path end)
     AddCell(cells, "TEMPO", function() return config.speed .. " KM/H", C.amber end)
     AddCell(cells, "STRECKE", function() return (("%.1f KM"):format(length / 39370):gsub("%.", ",")), C.amber end)
 
@@ -282,7 +284,7 @@ local function BuildGeneral(parent)
     return function()
         length = 0
         for _, node in pairs(T.Nodes) do
-            for _, target in ipairs(node.next) do
+            for _, target in ipairs(node.walk and {} or node.next) do
                 if T.Nodes[target] then length = length + node.pos:Distance(T.Nodes[target].pos) end
             end
         end
@@ -290,8 +292,7 @@ local function BuildGeneral(parent)
     end
 end
 
-local function BuildCars(parent)
-    local jeeps = T.Jeeps()
+local function BuildPicker(parent, hint, columns, items, status, select)
     local title = ""
 
     local side = AddCard(parent, RIGHT)
@@ -321,14 +322,14 @@ local function BuildCars(parent)
     search:SetTextColor(C.ink)
     search:SetCursorColor(C.ink)
     search:SetPlaceholderColor(C.muted)
-    search:SetPlaceholderText("Auto suchen")
+    search:SetPlaceholderText(hint)
 
     local list = vgui.Create("DListView", parent)
     list:Dock(FILL)
     list:SetMultiSelect(true)
     list:SetHeaderHeight(32)
     list:SetDataHeight(32)
-    for i, name in ipairs({ "AUTO", "KATEGORIE", "STATUS", "HÄUFIGKEIT", "TEMPO" }) do
+    for i, name in ipairs(columns) do
         local column = list:AddColumn(name)
         column.Header.isHeader = true
         column.Header:SetFont("HL2Traffic.Label")
@@ -338,59 +339,32 @@ local function BuildCars(parent)
         if i > 2 then column:SetFixedWidth(100) end
     end
 
-    local controls = AddFields(scroll, T.CarFields, 2)
-    controls.skin.OnValueChanged = function(_, value)
-        if IsValid(viewer.Entity) then viewer.Entity:SetSkin(math.max(math.Round(value), 0)) end
-    end
-
-    local function Send(op)
-        local names = {}
-        for _, line in pairs(list:GetSelected()) do
-            table.insert(names, line.car)
-        end
-        Request(op, { names = names, values = GetFields(controls, T.CarFields) })
-    end
-
-    AddButton(scroll, "FÜR MARKIERTE ÜBERNEHMEN", C.ink, function() Send("tune") end)
-    local row = AddRow(scroll, 40)
-    AddButton(row, "AN", C.start, function() Send("on") end)
-    AddButton(row, "AUS", C.red, function() Send("off") end)
-    AddButton(row, "NUR DIESE", nil, function() Send("only") end)
-    AddLabel(scroll, "Mehrere Autos mit Strg oder Shift markieren.", "HL2Traffic.Body", C.muted)
-
     list.OnRowSelected = function(_, _, line)
-        local model = jeeps[line.car].Model
-        title = line:GetColumnText(1)
-        viewer:SetModel(model)
+        local item = items[line.key]
+        title = item.text
+        viewer:SetModel(item.model)
 
         if IsValid(viewer.Entity) then
             local mins, maxs = viewer.Entity:GetRenderBounds()
             local center = Vector(0, 0, (mins.z + maxs.z) / 2)
+            local size = math.max((maxs - mins):Length(), (maxs.z - mins.z) * 3.2)
             viewer:SetLookAt(center)
-            viewer:SetCamPos(center + Vector(3, 0, 0.9) * ((maxs - mins):Length() / 2))
+            viewer:SetCamPos(center + Vector(3, 0, 0.9) * (size / 2))
         end
 
-        controls.skin:SetMax(math.max(NumModelSkins(model) - 1, 0))
-        SetFields(controls, T.CarFields, config.tune[line.car] or T.CarDefaults)
+        if select then select(line.key, item) end
     end
 
     local function Refresh()
-        for _, line in pairs(list:GetLines()) do
-            local tune = config.tune[line.car] or T.CarDefaults
-            line.on = #config.cars == 0 or table.HasValue(config.cars, line.car)
-            line:SetColumnText(3, line.on and "An" or "Aus")
-            line:SetColumnText(4, tune.weight)
-            line:SetColumnText(5, tune.speed > 0 and tune.speed .. " km/h" or "allgemein")
-        end
+        for _, line in pairs(list:GetLines()) do status(line, line.key) end
     end
 
     local function Fill()
         list:Clear()
-        for name, data in SortedPairs(jeeps) do
-            local text = language.GetPhrase(data.Name or name)
-            if string.find(string.lower(text .. " " .. name), string.lower(search:GetValue()), 1, true) then
-                local line = list:AddLine(text, data.Category or "")
-                line.car = name
+        for key, item in SortedPairs(items) do
+            if string.find(string.lower(item.text .. " " .. key), string.lower(search:GetValue()), 1, true) then
+                local line = list:AddLine(item.text, item.group)
+                line.key = key
                 for i, label in ipairs(line.Columns) do
                     label:SetFont("HL2Traffic.Body")
                     label:SetTextInset(i == 3 and 26 or 10, 0)
@@ -401,9 +375,87 @@ local function BuildCars(parent)
         list:SelectFirstItem()
     end
 
+    local function Selected()
+        local names = {}
+        for _, line in pairs(list:GetSelected()) do
+            table.insert(names, line.key)
+        end
+        return names
+    end
+
+    local function AddSwitches(send)
+        local row = AddRow(scroll, 40)
+        AddButton(row, "AN", C.start, function() send("on") end)
+        AddButton(row, "AUS", C.red, function() send("off") end)
+        AddButton(row, "NUR DIESE", nil, function() send("only") end)
+        AddLabel(scroll, "Mehrere mit Strg oder Shift markieren.", "HL2Traffic.Body", C.muted)
+    end
+
     search.OnChange = Fill
-    Fill()
-    return Refresh
+    return { scroll = scroll, viewer = viewer, Selected = Selected, AddSwitches = AddSwitches, Fill = Fill, Refresh = Refresh }
+end
+
+local function SetStatus(line, current)
+    line.on = #current == 0 or table.HasValue(current, line.key)
+    line:SetColumnText(3, line.on and "An" or "Aus")
+end
+
+local function BuildCars(parent)
+    local items, controls = {}, nil
+    for name, data in pairs(T.Jeeps()) do
+        items[name] = { text = language.GetPhrase(data.Name or name), group = data.Category or "", model = data.Model }
+    end
+
+    local picker = BuildPicker(parent, "Auto suchen", { "AUTO", "KATEGORIE", "STATUS", "HÄUFIGKEIT", "TEMPO" }, items, function(line, key)
+        local tune = config.tune[key] or T.CarDefaults
+        SetStatus(line, config.cars)
+        line:SetColumnText(4, tune.weight)
+        line:SetColumnText(5, tune.speed > 0 and tune.speed .. " km/h" or "allgemein")
+    end, function(key, item)
+        controls.skin:SetMax(math.max(NumModelSkins(item.model) - 1, 0))
+        SetFields(controls, T.CarFields, config.tune[key] or T.CarDefaults)
+    end)
+
+    controls = AddFields(picker.scroll, T.CarFields, 2)
+    controls.skin.OnValueChanged = function(_, value)
+        if IsValid(picker.viewer.Entity) then picker.viewer.Entity:SetSkin(math.max(math.Round(value), 0)) end
+    end
+
+    local function Send(op)
+        Request(op, { names = picker.Selected(), values = GetFields(controls, T.CarFields) })
+    end
+
+    AddButton(picker.scroll, "FÜR MARKIERTE ÜBERNEHMEN", C.ink, function() Send("tune") end)
+    picker.AddSwitches(Send)
+    picker.Fill()
+    return picker.Refresh
+end
+
+local function BuildPeople(parent)
+    local items = {}
+    for name, model in pairs(player_manager.AllValidModels()) do
+        items[name] = { text = name, group = string.match(model, "([^/]+)%.mdl$") or model, model = model }
+    end
+
+    local picker = BuildPicker(parent, "Figur suchen", { "FIGUR", "MODELL", "STATUS" }, items, function(line)
+        SetStatus(line, config.people)
+    end)
+
+    AddLabel(picker.scroll, "Gilt für Fußgänger und für die Fahrer in den Autos.", "HL2Traffic.Body", C.muted)
+    picker.AddSwitches(function(op)
+        Request(op, { people = true, names = picker.Selected() })
+    end)
+
+    local controls = AddFields(picker.scroll, T.PeopleFields, 2)
+    AddButton(picker.scroll, "FUSSGÄNGER ÜBERNEHMEN", C.ink, function()
+        Request("people", GetFields(controls, T.PeopleFields))
+    end)
+
+    picker.Fill()
+    return function()
+        SetFields(controls, T.PeopleFields, config)
+        picker.Refresh()
+    end
 end
 
 hook.Add("RenderScene", "hl2_traffic_map", function()
@@ -447,6 +499,7 @@ end)
 
 net.Receive("hl2_traffic_cars", function()
     active = net.ReadTable()
+    walking = net.ReadTable()
     received = RealTime()
 end)
 
@@ -460,18 +513,18 @@ local function DrawLine(x1, y1, x2, y2)
 end
 
 local function DrawRoutes()
-    surface.SetDrawColor(C.route)
-
     for id, node in pairs(T.Nodes) do
         local x1, y1 = Project(node.pos)
+        surface.SetDrawColor(node.walk and C.path or C.route)
+
         for _, target in ipairs(node.next) do
-            if T.Nodes[target] then
+            if T.Nodes[target] and (not node.walk or id < target) then
                 local x2, y2 = Project(T.Nodes[target].pos)
                 local dx, dy = x2 - x1, y2 - y1
                 local length = math.sqrt(dx * dx + dy * dy)
                 DrawLine(x1, y1, x2, y2)
 
-                if length > 40 or (length > 1 and id % 6 == 0) then
+                if not node.walk and (length > 40 or (length > 1 and id % 6 == 0)) then
                     dx, dy = dx / length * 8, dy / length * 8
                     local x, y = (x1 + x2) / 2 + dx / 2, (y1 + y2) / 2 + dy / 2
                     DrawLine(x, y, x - dx - dy, y - dy + dx)
@@ -555,6 +608,12 @@ local function BuildMap(parent)
         draw.NoTexture()
         DrawRoutes()
 
+        for _, pos in ipairs(walking) do
+            local x, y = Project(pos)
+            draw.RoundedBox(6, x - 6, y - 6, 12, 12, C.canvas)
+            draw.RoundedBox(4, x - 4, y - 4, 8, 8, C.path)
+        end
+
         local age = math.min(RealTime() - received, 1)
         for _, car in ipairs(active) do
             local rad = math.rad(car.yaw)
@@ -565,10 +624,13 @@ local function BuildMap(parent)
 
         DrawMarker(LocalPlayer():GetPos(), EyeAngles().y, C.blue, "Du")
 
-        Box(0, 0, 170, 74, C.shade)
-        Box(0, 0, 3, 74, C.amber)
-        draw.SimpleText("FAHRZEUGE AKTIV", "HL2Traffic.Label", 16, 10, C.muted)
-        draw.SimpleText(#active, "HL2Traffic.Number", 16, 28, C.ink)
+        for i, stat in ipairs({ { "FAHRZEUGE", #active, C.amber }, { "FUSSGÄNGER", #walking, C.path } }) do
+            local x = (i - 1) * 130
+            Box(x, 0, 130, 74, C.shade)
+            Box(x, 0, 3, 74, stat[3])
+            draw.SimpleText(stat[1], "HL2Traffic.Label", x + 16, 10, C.muted)
+            draw.SimpleText(stat[2], "HL2Traffic.Number", x + 16, 28, C.ink)
+        end
         Outline(w, h, C.hairline)
     end
 
@@ -644,7 +706,7 @@ local function Open()
     frame:SetTitle("")
     frame:ShowCloseButton(false)
     frame:DockPadding(1, 1, 1, 1)
-    frame:SetSize(math.min(1100, ScrW() - 40), math.min(660, ScrH() - 40))
+    frame:SetSize(math.min(1100, ScrW() - 40), math.min(730, ScrH() - 40))
     frame:Center()
     frame:MakePopup()
 
@@ -661,7 +723,7 @@ local function Open()
     end
     close.DoClick = function() frame:Close() end
 
-    for _, tab in ipairs({ { "KARTE", BuildMap }, { "FAHRZEUGE", BuildCars }, { "ALLGEMEIN", BuildGeneral } }) do
+    for _, tab in ipairs({ { "KARTE", BuildMap }, { "FUSSGÄNGER", BuildPeople }, { "FAHRZEUGE", BuildCars }, { "ALLGEMEIN", BuildGeneral } }) do
         local page = vgui.Create("Panel", frame)
         page:Dock(FILL)
         page:DockMargin(16, 16, 16, 16)

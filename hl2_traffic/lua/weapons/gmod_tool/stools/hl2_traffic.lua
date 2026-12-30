@@ -1,5 +1,6 @@
 TOOL.Category = "Traffic"
 TOOL.Name = "#tool.hl2_traffic.name"
+TOOL.ClientConVar = { walk = "0" }
 TOOL.Information = {
     { name = "left" },
     { name = "right" },
@@ -8,9 +9,9 @@ TOOL.Information = {
 
 if CLIENT then
     language.Add("tool.hl2_traffic.name", "HL2 Traffic")
-    language.Add("tool.hl2_traffic.desc", "Routen für KI-Verkehr anlegen")
+    language.Add("tool.hl2_traffic.desc", "Routen für KI-Verkehr und Fußgänger anlegen")
     language.Add("tool.hl2_traffic.left", "Punkt setzen und verbinden, bestehenden Punkt auswählen oder anschließen, Auto für Traffic an- oder abwählen")
-    language.Add("tool.hl2_traffic.right", "Aufnahme starten oder beenden: Strecke einfach abfahren")
+    language.Add("tool.hl2_traffic.right", "Aufnahme starten oder beenden: Strecke einfach abfahren, Gehweg ablaufen")
     language.Add("tool.hl2_traffic.reload", "Punkt löschen")
 end
 
@@ -25,15 +26,17 @@ function TOOL:LeftClick(trace)
         return true
     end
 
+    local walk = self:GetClientNumber("walk") == 1
     local last = ply:GetNWInt("hl2_traffic_last")
-    local hadLast = HL2Traffic.Nodes[last] ~= nil
+    local from = HL2Traffic.Nodes[last]
+    local hadLast = from ~= nil and (from.walk == true) == walk
 
-    if hadLast and HL2Traffic.Nearest(trace.HitPos, 60) == last then
+    if hadLast and HL2Traffic.Nearest(trace.HitPos, 60, walk) == last then
         ply:SetNWInt("hl2_traffic_last", 0)
         return true
     end
 
-    local id, created = HL2Traffic.Place(last, trace.HitPos, 60)
+    local id, created = HL2Traffic.Place(last, trace.HitPos, 60, walk)
     if not id then
         ply:ChatPrint("[Traffic] Maximale Anzahl an Punkten erreicht.")
         return false
@@ -50,7 +53,7 @@ function TOOL:RightClick()
     local ply = self:GetOwner()
     if not ply:IsAdmin() then return false end
 
-    HL2Traffic.ToggleRecording(ply)
+    HL2Traffic.ToggleRecording(ply, self:GetClientNumber("walk") == 1)
     return true
 end
 
@@ -67,6 +70,8 @@ end
 
 function TOOL.BuildCPanel(panel)
     panel:Help("Rechtsklick, einsteigen, Strecke abfahren. Zurück am Startpunkt schließt sich die Runde von selbst.")
+    panel:CheckBox("Gehweg für Fußgänger anlegen", "hl2_traffic_walk")
+    panel:Help("Mit Haken setzt das Tool Gehwege statt Straßen. Rechtsklick und loslaufen nimmt den Weg auf.")
     panel:Button("Admin-Panel öffnen", "hl2_traffic_menu")
     panel:Button("Traffic starten", "hl2_traffic_start")
     panel:Button("Traffic stoppen", "hl2_traffic_stop")

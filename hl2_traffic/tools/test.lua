@@ -1,7 +1,7 @@
 local root = arg[0]:match("^(.*)tools/test%.lua$") or "./"
 local now, timers, commands, wire, entities, players = 0, {}, {}, {}, {}, {}
 local world, files, undone, channel = nil, {}, nil, nil
-local panels, admin = {}, nil
+local panels, admin, kills = {}, nil, {}
 
 local V = {}
 V.__index = V
@@ -9,6 +9,8 @@ local function Vec(x, y, z) return setmetatable({ x = x, y = y, z = z }, V) end
 V.__add = function(a, b) return Vec(a.x + b.x, a.y + b.y, a.z + b.z) end
 V.__sub = function(a, b) return Vec(a.x - b.x, a.y - b.y, a.z - b.z) end
 V.__mul = function(a, n) return Vec(a.x * n, a.y * n, a.z * n) end
+function V:Cross(b) return Vec(self.y * b.z - self.z * b.y, self.z * b.x - self.x * b.z, self.x * b.y - self.y * b.x) end
+function V:WithinAABox(a, b) return self.x >= a.x and self.x <= b.x and self.y >= a.y and self.y <= b.y and self.z >= a.z and self.z <= b.z end
 function V:Dot(b) return self.x * b.x + self.y * b.y + self.z * b.z end
 function V:Length() return math.sqrt(self:Dot(self)) end
 function V:DistToSqr(b) local d = self - b return d:Dot(d) end
@@ -16,13 +18,40 @@ function V:Distance(b) return (self - b):Length() end
 function V:GetNormalized() local l = self:Length() return l == 0 and Vec(0, 0, 0) or self * (1 / l) end
 function V:Angle() return { y = math.deg(math.atan2(self.y, self.x)) } end
 
-local E = {}
+local E, W = {}, {}
 E.__index = E
+W.__index = function(_, k) return world.sv.ENT[k] or E[k] end
 local function Entity(kind, pos)
     local e = setmetatable({ kind = kind, pos = pos, yaw = 0, v = 0, thr = 0, steer = 0, nw = {}, chat = {}, valid = true }, E)
     entities[e] = true
     return e
 end
+local function Walker()
+    local w = Entity("walker", Vec(0, 0, 0))
+    w.health, w.gaits = 0, {}
+    w.loco = {
+        SetDesiredSpeed = function(_, v) w.v = v end, ClearStuck = function() end, FaceTowards = function() end,
+        Approach = function(_, goal) w.goal = goal end
+    }
+    w.Spawn = function() w:Initialize() w.thread = coroutine.create(function() w:RunBehaviour() end) end
+    return setmetatable(w, W)
+end
+function E:IsNextBot() return self.kind == "walker" end
+function E:StartActivity(act) self.gaits[#self.gaits + 1] = act end
+function E:SetHealth(n) self.health = n end
+function E:Health() return self.health end
+function E:TakeDamageInfo(d) self.health = self.health - d.Damage if self.health <= 0 then self:OnKilled(d) else self:OnInjured(d) end end
+function E:BecomeRagdoll(d) self.ragdoll = d self:Remove() end
+function E:OBBMins() return Vec(-45, -110, -10) end
+function E:OBBMaxs() return Vec(45, 110, 70) end
+function E:LookupAttachment(name) return self.model ~= "models/vehicle.mdl" and name == "vehicle_driver_eyes" and 3 or 0 end
+function E:GetAttachment(i) return i > 0 and { Pos = self.pos + Vec(0, 0, 60), Ang = { y = self.yaw, Forward = function() return self:Heading() end, Up = function() return Vec(0, 0, 1) end } } or nil end
+function E:SetNotSolid(b) self.ghost = b end
+function E:SetNoDraw(b) self.hidden = b end
+function E:SetParent(p) self.offset = self.pos - p.pos end
+function E:LookupSequence(name) return name end
+function E:ResetSequence(name) self.sequence = name end
+function E:DeleteOnRemove(e) self.child = e end
 function E:IsVehicle() return self.kind == "car" end
 function E:IsPlayer() return self.kind == "player" end
 function E:IsNPC() return false end
@@ -36,7 +65,7 @@ function E:WorldToLocal(p)
     local d, f = p - self.pos, self:Heading()
     return Vec(d.x * f.y - d.y * f.x, d:Dot(f), d.z)
 end
-function E:SetPos(p) self.pos = Vec(p.x, p.y, 0) end
+function E:SetPos(p) self.pos = Vec(p.x, p.y, self.kind == "prop_dynamic" and p.z or 0) end
 function E:SetAngles(a) self.yaw = a.y end
 function E:GetAngles() return { y = self.yaw } end
 function E:SetThrottle(t) self.thr = t end
@@ -45,7 +74,11 @@ function E:SetHandbrake(b) self.brake = b end
 function E:StartEngine(b) self.engine = b end
 function E:IsEngineStarted() return self.engine end
 function E:GetPhysicsObject() return { valid = true, Wake = function() end } end
-function E:Remove() self.valid = false entities[self] = nil end
+function E:Remove()
+    self.valid = false
+    entities[self] = nil
+    if self.child then self.child:Remove() end
+end
 function E:GetVehicle() return self.veh end
 function E:GetEyeTrace() return { Entity = self.looksAt } end
 function E:SetModel(m) self.model = m end
@@ -86,17 +119,17 @@ function P:AddLine(...) local l = setmetatable({ cells = { ... }, Columns = {} }
 function P:GetColumnText(i) return self.cells[i] end
 function P:SetColumnText(i, t) self.cells[i] = t end
 function P:Select(car)
-    for _, l in ipairs(self.lines) do if l.car == car then self.selected = { l } self:OnRowSelected(1, l) return l end end
+    for _, l in ipairs(self.lines) do if l.key == car then self.selected = { l } self:OnRowSelected(1, l) return l end end
     error("no line for " .. car)
 end
-function P:SelectFirstItem() if self.lines[1] then self:Select(self.lines[1].car) end end
+function P:SelectFirstItem() if self.lines[1] then self:Select(self.lines[1].key) end end
 local function Find(text, nth)
     for _, p in ipairs(panels) do
         if p.text == text or p.class == text then nth = (nth or 1) - 1 if nth == 0 then return p end end
     end
     error("no panel " .. text)
 end
-local function Click(text) Find(text):DoClick() end
+local function Click(text, nth) Find(text, nth):DoClick() end
 local function Each(name, ...)
     for _, p in ipairs(panels) do if rawget(p, name) then p[name](p, ...) end end
 end
@@ -136,13 +169,23 @@ local function Realm(client)
         return p
     end }
     env.AddCSLuaFile = function() end
+    env.vector_up, env.DMG_VEHICLE = Vec(0, 0, 1), 16
+    env.ACT_HL2MP_IDLE, env.ACT_HL2MP_WALK, env.ACT_HL2MP_RUN = "idle", "walk", "run"
+    env.player_manager = { AllValidModels = function() return { male01 = "models/player/a/male_01.mdl", female01 = "models/player/a/female_01.mdl", gast = "models/gast.mdl" } end }
+    env.DamageInfo = function()
+        return setmetatable({}, { __index = function(_, k)
+            local field = k:sub(4)
+            return k:find("^Set") and function(d, v) rawset(d, field, v) end or k:find("^Get") and function(d) return rawget(d, field) end or nil
+        end })
+    end
     env.Vector, env.Color, env.Angle = Vec, function(r, g, b) return { r = r, g = g, b = b } end, function(p, y, r) return { p = p, y = y, r = r } end
     env.IsValid = function(e) return type(e) == "table" and e.valid == true end
     env.CurTime = function() return now end
     env.MOVETYPE_VPHYSICS = 6
     env.math = setmetatable({
         Clamp = function(v, a, b) return math.max(a, math.min(b, v)) end,
-        Round = function(v) return math.floor(v + 0.5) end
+        Round = function(v) return math.floor(v + 0.5) end,
+        Rand = function(a, b) return a + (b - a) * math.random() end
     }, { __index = math })
     env.table = setmetatable({
         HasValue = function(t, x) for _, v in pairs(t) do if v == x then return true end end return false end,
@@ -171,7 +214,7 @@ local function Realm(client)
             for e in pairs(entities) do
                 local rel = e:WorldSpaceCenter() - d.start
                 local along = rel:Dot(dir)
-                if e ~= d.filter and along > 0 and (rel - dir * along):Length() < 65 and (along - 40) / len < best then
+                if e ~= d.filter and not e.ghost and along > 0 and (rel - dir * along):Length() < 65 and (along - 40) / len < best then
                     best, hit = math.max((along - 40) / len, 0), e
                 end
             end
@@ -180,7 +223,7 @@ local function Realm(client)
     }
     env.file = { CreateDir = function() end, Exists = function(p) return p ~= "models/fehlt.mdl" end, Read = function(p) return files[p] end, Write = function(p, d) files[p] = d end }
     env.game = { GetMap = function() return "test" end }
-    env.hook = { Add = function(event, id, f) env.hooks[event] = f end }
+    env.hook = { Add = function(event, id, f) env.hooks[event] = f end, Run = function(event, ...) kills[#kills + 1] = { event, ... } end }
     env.timer = { Create = function(name, delay, reps, f) timers[name] = { at = now + delay, delay = delay, reps = reps, f = f } end }
     env.concommand = { Add = function(name, f) commands[name] = f end, Run = function(p, name) commands[name](p) end }
     env.player = { GetAll = function() return players end }
@@ -191,7 +234,12 @@ local function Realm(client)
         Airboat = { Class = "prop_vehicle_airboat", Model = "models/airboat.mdl" }
     } end }
     env.ents = {
-        Create = function(class) assert(class:find("^prop_vehicle_jeep")) return Entity("car", Vec(0, 0, 0)) end,
+        Create = function(class)
+            if class == "hl2_traffic_walker" then return Walker() end
+            if class == "prop_dynamic" then return Entity(class, Vec(0, 0, 0)) end
+            assert(class:find("^prop_vehicle_jeep"))
+            return Entity("car", Vec(0, 0, 0))
+        end,
         FindInSphere = function(p, r) local t = {} for e in pairs(entities) do if e.pos:Distance(p) < r then t[#t + 1] = e end end return t end
     }
     env.undo = { Create = function() end, AddFunction = function(f) undone = f end, SetPlayer = function() end, Finish = function() end }
@@ -210,8 +258,10 @@ local function Boot()
     Load(world.cl, "lua/autorun/hl2_traffic.lua")
     Load(world.cl, "lua/autorun/client/hl2_traffic_menu.lua")
     Load(world.sv, "lua/autorun/hl2_traffic.lua")
-    world.sv.TOOL = { ClientConVar = {} }
+    world.sv.TOOL = { GetClientNumber = function(self) return self.walk or 0 end }
     Load(world.sv, "lua/weapons/gmod_tool/stools/hl2_traffic.lua")
+    world.sv.ENT = {}
+    Load(world.sv, "lua/entities/hl2_traffic_walker.lua")
     return world.sv.HL2Traffic, world.sv.TOOL
 end
 
@@ -227,6 +277,17 @@ local function Step(seconds, each)
                 local grip = 550 / math.max(e.v, 1)
                 e.yaw = e.yaw - math.deg(math.max(-grip, math.min(grip, rate))) * 0.02
                 e.pos = e.pos + e:Heading() * e.v * 0.02
+            elseif e.kind == "walker" and e.thread then
+                e.goal = nil
+                assert(coroutine.resume(e.thread))
+                if e.goal and e.v > 0 then
+                    local to = e.pos + (e.goal - e.pos):GetNormalized() * (e.v * 0.02)
+                    local free = true
+                    for o in pairs(entities) do
+                        if o.kind == "prop" and o.pos:Distance(to) < 40 and o.pos:Distance(to) < o.pos:Distance(e.pos) then free = false end
+                    end
+                    if free then e.pos = to end
+                end
             end
         end
         for name, t in pairs(timers) do
@@ -251,10 +312,10 @@ local function Start(max, kmh)
     Find("Tempo (km/h)"):SetValue(kmh)
     Click("TRAFFIC STARTEN")
 end
-local function OffRoute(T, pos)
+local function OffRoute(T, pos, walk)
     local best = math.huge
     for _, node in pairs(T.Nodes) do
-        for _, id in ipairs(node.next) do
+        for _, id in ipairs(node.walk == walk and node.next or {}) do
             local d = T.Nodes[id].pos - node.pos
             local f = math.max(0, math.min(1, (pos - node.pos):Dot(d) / d:Dot(d)))
             best = math.min(best, pos:Distance(node.pos + d * f))
@@ -297,6 +358,7 @@ for _, kmh in ipairs({ 30, 50, 80 }) do
     print(("%d km/h: %.1f Runden, max. %d Units neben der Linie"):format(kmh, dist / 12000, off))
 end
 
+assert(ply.chat[#ply.chat]:find("fehlt noch ein Gehweg") and Count(T.Walkers) == 0)
 local car = next(T.Cars)
 local wall = Entity("prop", Vec(1500, 0, 0))
 local gap, stopped = math.huge, false
@@ -399,10 +461,10 @@ cl.texts = {}
 Each("Paint", 100, 100)
 assert(cl.texts["LÄUFT"] and cl.texts[Count(T.Cars) .. " / 8"] and cl.texts["50 KM/H"], "the overview must show live values")
 
-local view = Find("DListView")
-Click("NUR DIESE")
+local view = Find("DListView", 2)
+Click("NUR DIESE", 2)
 view:Select("Jalopy")
-Click("NUR DIESE")
+Click("NUR DIESE", 2)
 Find("Tempo (0 = allgemein)"):SetValue(20)
 Find("Häufigkeit"):SetValue(9)
 Find("Skin (-1 = zufällig)"):SetValue(99)
@@ -413,10 +475,10 @@ assert(Names().Jalopy and not Names().Jeep)
 for c in pairs(T.Cars) do assert(c.v < 20 * 10.94 * 1.1 and c.color and c.skin == 2 and c.input == "Lock") end
 assert(view:Select("Jalopy").cells[3] == "An" and view:Select("Jeep").cells[3] == "Aus")
 assert(Find("Tempo (0 = allgemein)"):GetValue() == 0 and view:Select("Jalopy") and Find("Tempo (0 = allgemein)"):GetValue() == 20)
-Click("AUS")
+Click("AUS", 2)
 assert(ply.chat[#ply.chat]:find("Mindestens ein Auto") and view:Select("Jalopy").cells[3] == "An")
 view:Select("Jeep")
-Click("AN")
+Click("AN", 2)
 assert(view:Select("Jeep").cells[3] == "An" and view:Select("Fehlt").cells[3] == "Aus")
 
 Find("Autos abschließen"):SetValue(false)
@@ -449,19 +511,171 @@ Step(2)
 assert(Count(T.Cars) == 0, "cars must vanish without players nearby")
 ply.pos = Vec(1500, 1500, 0)
 assert(files["hl2_traffic/test.json"].on and Count(files["hl2_traffic/test.json"].nodes) == 4)
+saved = files["hl2_traffic/test.json"]
+saved.walkers, saved.walkSpeed, saved.drivers, saved.people, saved.tune.Jeep.seatUp, saved.tune.Jeep.seatForward = nil, nil, nil, nil, nil, nil
 T, tool = Boot()
 tool.GetOwner = function() return ply end
-assert(Count(T.Nodes) == 4)
+assert(Count(T.Nodes) == 4 and T.Config.walkers == 10 and #T.Config.people == 15 and T.Config.tune.Jeep.seatUp == 0, "old saves must keep working")
 world.sv.receivers.hl2_traffic(0, ply)
 Synced(T)
 Step(3)
 assert(Count(T.Cars) > 0, "traffic must resume after a map change")
 
+local function Walkers()
+    local list = {}
+    for w in pairs(T.Walkers) do list[#list + 1] = w end
+    return list
+end
+T.Config.tune, T.Config.max = {}, 8
+commands.hl2_traffic_start(ply)
+tool.walk = 1
+assert(tool:LeftClick({ HitPos = Vec(0, -40, 0) }) and Count(T.Nodes) == 5, "a footpath must not grab a road point")
+undone()
+local path = { Vec(0, -400, 0), Vec(1500, -600, 0), Vec(3000, -600, 0) }
+for _, p in ipairs(path) do assert(tool:LeftClick({ HitPos = p })) end
+assert(Count(T.Nodes) == 7 and #T.Nodes[1].next == 1 and #T.Nodes[5].next == 1 and #T.Nodes[6].next == 2 and #T.Nodes[7].next == 1, "footpaths are separate and lead both ways")
+tool.walk = 0
+assert(tool:LeftClick({ HitPos = Vec(1500, -1500, 0) }) and #T.Nodes[8].next == 0 and #T.Nodes[7].next == 1, "a road must not join a footpath")
+undone()
+Synced(T)
+assert(world.cl.HL2Traffic.Nodes[6].walk and not world.cl.HL2Traffic.Nodes[1].walk)
+
+Step(14)
+assert(#Walkers() == 10, "pedestrians must fill up")
+local spread, trip = 0, {}
+for _, w in ipairs(Walkers()) do trip[w] = { last = w.pos, dist = 0 } end
+Step(150, function()
+    for w, t in pairs(trip) do
+        if w.valid then
+            spread = math.max(spread, OffRoute(T, w.pos, true))
+            t.dist, t.last = t.dist + w.pos:Distance(t.last), w.pos
+        end
+    end
+end)
+local alive = 0
+for w, t in pairs(trip) do
+    if w.valid then
+        alive = alive + 1
+        assert(t.dist > 3000, "a pedestrian got stuck")
+    end
+end
+assert(alive == 10 and spread < 60, "pedestrians left the footpath")
+print(("Fußgänger: %d laufen hin und zurück, max. %d Units neben dem Weg"):format(alive, spread))
+
+local pole = Entity("prop", T.Nodes[6].pos + Vec(700, -20, 0))
+Step(120)
+for w in pairs(trip) do assert(w.valid, "pedestrians must get around an obstacle") end
+pole:Remove()
+
+local shooter = Entity("player", Vec(1500, -600, 0))
+local before = {}
+for _, w in ipairs(Walkers()) do before[w] = w.pos:Distance(shooter.pos) end
+world.sv.hooks.EntityFireBullets(shooter)
+Step(4)
+for w, dist in pairs(before) do
+    if dist < 1400 then
+        assert(w.pos:Distance(shooter.pos) > dist and (w.v == 220 and w.gaits[#w.gaits] == "run" or w.pos:Distance(shooter.pos) > 1400), "pedestrians must flee from shots")
+    end
+end
+Step(20)
+for _, w in ipairs(Walkers()) do assert(w.v < 120, "pedestrians must calm down") end
+shooter:Remove()
+
+local victim, witness = Walkers()[1], Walkers()[2]
+local racer = Entity("car", victim.pos)
+racer.manual, racer.driver = true, ply
+Step(0.3)
+assert(victim.valid, "a parked car must not kill")
+racer.pos, racer.v = victim.pos + Vec(0, -80, 0), 600
+Step(0.22)
+assert(victim.ragdoll and not T.Walkers[victim] and #kills > 0 and kills[1][3] == ply and victim.ragdoll.Damage == 50, "a fast car must run a pedestrian over")
+racer:Remove()
+print("Fußgänger: weichen aus, fliehen vor Schüssen, werden überfahren")
+
+T.Config.walkers = 0
+for w in pairs(T.Walkers) do w:Remove() end
+Step(1)
+local driven, seated = nil, 0
+for c, state in pairs(T.Cars) do
+    if c.model == "models/buggy.mdl" then
+        driven, seated = c, seated + 1
+        assert(state.driver.valid and state.driver.ghost and state.driver.sequence == "drive_jeep" and state.driver.offset.z == 28)
+    else
+        assert(not state.driver, "no seat, no driver")
+    end
+end
+assert(seated > 0)
+local figure = T.Cars[driven].driver
+driven.driver = ply
+Step(0.2)
+assert(figure.valid and figure.hidden, "the figure must hide while a player drives")
+driven.driver = nil
+Step(0.2)
+assert(not figure.hidden)
+
+local near = Entity("walker", driven.pos + driven:Heading() * 420)
+near.OBBMins = nil
+local closest = math.huge
+Step(6, function() if driven.valid then closest = math.min(closest, driven.pos:Distance(near.pos)) end end)
+assert(closest > 100, "cars must brake for pedestrians")
+near:Remove()
+
+panels = {}
+commands.hl2_traffic_menu()
+Find("Fahrer tiefer / höher"):SetValue(10)
+Find("DListView", 2):Select("Jeep")
+Find("Fahrer tiefer / höher"):SetValue(10)
+Click("FÜR MARKIERTE ÜBERNEHMEN")
+Step(0.3)
+for c, state in pairs(T.Cars) do if state.driver then assert(state.driver.offset.z == 38 and state.driver ~= figure) end end
+assert(not figure.valid)
+local people = Find("DListView", 1)
+assert(people:Select("gast").cells[3] == "Aus" and people:Select("male01").cells[3] == "An")
+people:Select("gast")
+Click("NUR DIESE", 1)
+assert(#T.Config.people == 1 and T.Config.people[1] == "gast" and people:Select("male01").cells[3] == "Aus")
+people:Select("gast")
+Click("AUS", 1)
+assert(ply.chat[#ply.chat]:find("Mindestens eine Figur") and #T.Config.people == 1)
+Find("Anzahl Fußgänger"):SetValue(5)
+Find("Geh-Tempo (km/h)"):SetValue(5)
+Find("Fahrer in den Autos"):SetValue(false)
+Click("FUSSGÄNGER ÜBERNEHMEN")
+Step(10)
+assert(#Walkers() == 5 and Walkers()[1].model == "models/gast.mdl")
+for _, state in pairs(T.Cars) do assert(not (state.driver and state.driver.valid)) end
+Raw("people", { walkers = 1e9, walkSpeed = "x", drivers = 3 })
+Raw("only", { people = true, names = { "models/boese.mdl", "male01" } })
+assert(T.Config.walkers == 40 and T.Config.walkSpeed == 5 and T.Config.drivers == false and #T.Config.people == 1 and T.Config.people[1] == "male01")
+Step(1)
+now = now + 1
+Each("Think")
+world.cl.texts = {}
+Each("Paint", 800, 600)
+assert(world.cl.texts[#Walkers() .. " / 40"] and world.cl.texts["FUSSGÄNGER"], "the panel must show the pedestrians")
+
+tool.walk = 1
+tool:RightClick()
+local start = Count(T.Nodes)
+for i = 0, 400 do
+    local a = i / 380 * math.pi * 2
+    ply.pos = Vec(1500 + math.cos(a) * 500, 1500 + math.sin(a) * 500, 0)
+    Step(0.1)
+end
+assert(ply.chat[#ply.chat]:find("Runde geschlossen") and Count(T.Nodes) > start + 15, "walking must record a footpath")
+for id = start + 1, Count(T.Nodes) do assert(T.Nodes[id].walk and #T.Nodes[id].next == 2) end
+undone()
+ply.pos = Vec(1500, 1500, 0)
+commands.hl2_traffic_stop(ply)
+assert(#Walkers() == 0 and Count(T.Cars) == 0)
+T.Remove({ 5, 6, 7 })
+tool.walk = 0
+Synced(T)
+print("Fahrer sitzen, Sitz, Figuren und Gehweg-Aufnahme geprüft")
+
 tool:Reload({ HitPos = corners[2] })
 assert(Count(T.Nodes) == 3 and #T.Nodes[1].next == 0)
 Synced(T)
-panels = {}
-commands.hl2_traffic_menu()
 Click("ALLE ROUTEN LÖSCHEN")
 assert(Count(T.Nodes) == 3, "one click must not delete anything")
 now = now + 5

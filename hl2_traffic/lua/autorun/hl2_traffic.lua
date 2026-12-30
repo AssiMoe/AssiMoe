@@ -2,7 +2,8 @@ AddCSLuaFile()
 
 local MAX_NODES = 2000
 local MAX_LINKS = 7
-local RECORD_STEP = 250
+local HIT_SPEED = 165
+local FALLBACK_MODEL = "models/player/Group01/male_01.mdl"
 
 HL2Traffic = HL2Traffic or {}
 local T = HL2Traffic
@@ -18,12 +19,20 @@ T.GeneralFields = {
     { key = "lock", label = "Autos abschließen", default = true }
 }
 
+T.PeopleFields = {
+    { key = "walkers", label = "Anzahl Fußgänger", min = 0, max = 40, default = 10 },
+    { key = "walkSpeed", label = "Geh-Tempo (km/h)", min = 3, max = 12, default = 7 },
+    { key = "drivers", label = "Fahrer in den Autos", default = true }
+}
+
 T.CarFields = {
     { key = "weight", label = "Häufigkeit", min = 1, max = 10, default = 5 },
     { key = "speed", label = "Tempo (0 = allgemein)", min = 0, max = 100, default = 0 },
     { key = "accel", label = "Beschleunigung (%)", min = 20, max = 100, default = 100 },
     { key = "steer", label = "Lenkung (%)", min = 25, max = 200, default = 100 },
     { key = "gap", label = "Halteabstand (Units)", min = 100, max = 500, default = 150 },
+    { key = "seatUp", label = "Fahrer tiefer / höher", min = -40, max = 40, default = 0 },
+    { key = "seatForward", label = "Fahrer zurück / vor", min = -40, max = 40, default = 0 },
     { key = "skin", label = "Skin (-1 = zufällig)", min = -1, max = 31, default = 0 },
     { key = "color", label = "Zufällige Farbe", default = false }
 }
@@ -44,6 +53,7 @@ end
 if CLIENT then
     local nodes = T.Nodes
     local lineColor = Color(0, 200, 90)
+    local walkColor = Color(0, 200, 220)
     local nodeColor = Color(255, 255, 255)
     local lastColor = Color(255, 140, 0)
     local lift = Vector(0, 0, 10)
@@ -54,7 +64,7 @@ if CLIENT then
             local node
 
             if net.ReadBool() then
-                node = { pos = net.ReadVector(), next = {} }
+                node = { pos = net.ReadVector(), walk = net.ReadBool() or nil, next = {} }
                 for i = 1, net.ReadUInt(3) do
                     node.next[i] = net.ReadUInt(12)
                 end
@@ -92,9 +102,11 @@ if CLIENT then
                         local dir = (b - a):GetNormalized()
                         local side = dir:Cross(vector_up) * 18
                         local tip = (a + b) / 2 + dir * 18
-                        render.DrawBeam(a, b, 5, 0, 1, lineColor)
-                        render.DrawBeam(tip, tip - dir * 36 + side, 5, 0, 1, lineColor)
-                        render.DrawBeam(tip, tip - dir * 36 - side, 5, 0, 1, lineColor)
+                        render.DrawBeam(a, b, 5, 0, 1, node.walk and walkColor or lineColor)
+                        if not node.walk then
+                            render.DrawBeam(tip, tip - dir * 36 + side, 5, 0, 1, lineColor)
+                            render.DrawBeam(tip, tip - dir * 36 - side, 5, 0, 1, lineColor)
+                        end
                     end
                 end
             end
@@ -114,14 +126,29 @@ local cfg = util.JSONToTable(file.Read(path, "DATA") or "{}") or {}
 cfg.nodes = cfg.nodes or {}
 cfg.cars = cfg.cars or {}
 cfg.tune = cfg.tune or {}
-for _, field in ipairs(T.GeneralFields) do
-    if cfg[field.key] == nil then cfg[field.key] = field.default end
+for _, fields in ipairs({ T.GeneralFields, T.PeopleFields }) do
+    for _, field in ipairs(fields) do
+        if cfg[field.key] == nil then cfg[field.key] = field.default end
+    end
 end
+for _, tune in pairs(cfg.tune) do
+    for key, value in pairs(T.CarDefaults) do
+        if tune[key] == nil then tune[key] = value end
+    end
+end
+if not cfg.people then
+    cfg.people = {}
+    for i = 1, 9 do table.insert(cfg.people, "male0" .. i) end
+    for i = 1, 6 do table.insert(cfg.people, "female0" .. i) end
+end
+T.Config = cfg
 T.Nodes = cfg.nodes
 T.Cars = T.Cars or {}
+T.Walkers = T.Walkers or {}
 
 local nodes = T.Nodes
 local cars = T.Cars
+local walkers = T.Walkers
 local recording = {}
 local pool
 
@@ -142,6 +169,7 @@ local function Send(ids, ply)
 
         if node then
             net.WriteVector(node.pos)
+            net.WriteBool(node.walk == true)
             net.WriteUInt(#node.next, 3)
             for _, target in ipairs(node.next) do
                 net.WriteUInt(target, 12)
@@ -163,30 +191,36 @@ net.Receive("hl2_traffic", function(_, ply)
     Send(table.GetKeys(nodes), ply)
 end)
 
-function T.Nearest(pos, radius)
+function T.Nearest(pos, radius, walk)
     local best, bestDist = nil, radius * radius
 
     for id, node in pairs(nodes) do
         local dist = node.pos:DistToSqr(pos)
-        if dist < bestDist then best, bestDist = id, dist end
+        if dist < bestDist and (walk == nil or walk == (node.walk == true)) then best, bestDist = id, dist end
     end
 
     return best
 end
 
-function T.Place(last, pos, radius)
-    local id = T.Nearest(pos, radius)
+local function Link(from, to)
+    local links = nodes[from].next
+    if #links < MAX_LINKS and not table.HasValue(links, to) then table.insert(links, to) end
+end
+
+function T.Place(last, pos, radius, walk)
+    local id = T.Nearest(pos, radius, walk == true)
     local created = not id
 
     if created then
         id = #nodes + 1
         if id > MAX_NODES then return end
-        nodes[id] = { pos = pos, next = {} }
+        nodes[id] = { pos = pos, walk = walk or nil, next = {} }
     end
 
     local from = nodes[last]
-    if from and last ~= id and #from.next < MAX_LINKS and not table.HasValue(from.next, id) then
-        table.insert(from.next, id)
+    if from and last ~= id and from.walk == nodes[id].walk then
+        Link(last, id)
+        if walk then Link(id, last) end
     end
 
     Changed(from and { last, id } or { id })
@@ -235,16 +269,17 @@ local function StopRecording(ply, text)
     if #rec.own > 0 then T.Undo(ply, rec.own) end
 end
 
-function T.ToggleRecording(ply)
+function T.ToggleRecording(ply, walk)
     if recording[ply] then
         StopRecording(ply, "[Traffic] Aufnahme beendet.")
         return
     end
 
-    recording[ply] = { own = {} }
+    recording[ply] = { own = {}, walk = walk or false, step = walk and 150 or 250 }
     ply:SetNWBool("hl2_traffic_rec", true)
     ply:SetNWInt("hl2_traffic_last", 0)
-    ply:ChatPrint("[Traffic] Aufnahme bereit: Einsteigen und Strecke abfahren. Zurück am Start schließt die Runde, Aussteigen beendet.")
+    ply:ChatPrint(walk and "[Traffic] Gehweg-Aufnahme läuft: Weg ablaufen. Zurück am Start schließt die Runde, Rechtsklick beendet."
+        or "[Traffic] Aufnahme bereit: Einsteigen und Strecke abfahren. Zurück am Start schließt die Runde, Aussteigen beendet.")
 end
 
 local function Record(ply, rec)
@@ -253,29 +288,29 @@ local function Record(ply, rec)
         return
     end
 
-    local veh = ply:GetVehicle()
-    if not IsValid(veh) then
+    local body = rec.walk and ply or ply:GetVehicle()
+    if not IsValid(body) then
         if rec.last then StopRecording(ply, "[Traffic] Aufnahme beendet, die Strecke ist offen.") end
         return
     end
 
-    local start = veh:GetPos() + Vector(0, 0, 30)
+    local start = body:GetPos() + Vector(0, 0, 30)
     local tr = util.TraceLine({ start = start, endpos = start - Vector(0, 0, 200), mask = MASK_SOLID_BRUSHONLY })
     if not tr.Hit then return end
 
     local pos = tr.HitPos
     local first = nodes[rec.first]
 
-    if first and #rec.own > 4 and first.pos:DistToSqr(pos) < 40000 then
-        T.Place(rec.last, first.pos, 1)
+    if first and #rec.own > 4 and first.pos:DistToSqr(pos) < (rec.step * 0.8) ^ 2 then
+        T.Place(rec.last, first.pos, 1, rec.walk)
         StopRecording(ply, "[Traffic] Runde geschlossen, Aufnahme beendet.")
         return
     end
 
     local last = nodes[rec.last]
-    if last and last.pos:DistToSqr(pos) < RECORD_STEP * RECORD_STEP then return end
+    if last and last.pos:DistToSqr(pos) < rec.step * rec.step then return end
 
-    local id, created = T.Place(rec.last, pos, rec.last and 0 or 100)
+    local id, created = T.Place(rec.last, pos, rec.last and 0 or 100, rec.walk)
     if not id then
         StopRecording(ply, "[Traffic] Maximale Anzahl an Punkten erreicht.")
         return
@@ -286,7 +321,7 @@ local function Record(ply, rec)
     rec.last = id
 end
 
-local function PickNext(from, at)
+function T.PickNext(from, at)
     local all, smooth = {}, {}
     local pos = nodes[at].pos
     local dir = from and nodes[from] and (pos - nodes[from].pos):GetNormalized()
@@ -312,11 +347,52 @@ local function PlayerDist(pos, players)
     return best
 end
 
-local function Occupied(pos)
-    for _, ent in ipairs(ents.FindInSphere(pos, 250)) do
-        if ent:IsVehicle() or ent:IsPlayer() or ent:IsNPC() then return true end
+local function Occupied(pos, radius)
+    for _, ent in ipairs(ents.FindInSphere(pos, radius)) do
+        if ent:IsVehicle() or ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() then return true end
     end
     return false
+end
+
+local function FreeNode(walk, radius)
+    local players = player.GetAll()
+    local free = {}
+
+    for id, node in pairs(nodes) do
+        local dist = PlayerDist(node.pos, players)
+        if (node.walk == true) == walk and #node.next > 0 and dist > cfg.spawnMin * cfg.spawnMin and dist < cfg.spawnMax * cfg.spawnMax then
+            table.insert(free, id)
+        end
+    end
+
+    local id = free[math.random(math.max(#free, 1))]
+    if id and not Occupied(nodes[id].pos, radius) then return id end
+end
+
+local function RandomModel()
+    local models, choice = player_manager.AllValidModels(), {}
+    for _, name in ipairs(cfg.people) do
+        if models[name] then table.insert(choice, models[name]) end
+    end
+    return choice[math.random(math.max(#choice, 1))] or FALLBACK_MODEL
+end
+
+local function SpawnWalker()
+    if not cfg.on or table.Count(walkers) >= cfg.walkers then return end
+
+    local id = FreeNode(true, 80)
+    local target = id and T.PickNext(nil, id)
+    if not target then return end
+
+    local walker = ents.Create("hl2_traffic_walker")
+    if not IsValid(walker) then return end
+
+    walker.Look = RandomModel()
+    walker.From, walker.Node = id, target
+    walker:SetPos(nodes[id].pos + Vector(0, 0, 5))
+    walker:SetAngles(Angle(0, (nodes[target].pos - nodes[id].pos):Angle().y, 0))
+    walker:Spawn()
+    walkers[walker] = true
 end
 
 local function LoadPool()
@@ -335,22 +411,11 @@ local function SpawnCar()
     if not pool then LoadPool() end
     if #pool == 0 then return end
 
-    local players = player.GetAll()
-    local free = {}
+    local id = FreeNode(false, 250)
+    local target = id and T.PickNext(nil, id)
+    if not target then return end
 
-    for id, node in pairs(nodes) do
-        local dist = PlayerDist(node.pos, players)
-        if #node.next > 0 and dist > cfg.spawnMin * cfg.spawnMin and dist < cfg.spawnMax * cfg.spawnMax then
-            table.insert(free, id)
-        end
-    end
-
-    if #free == 0 then return end
-
-    local id = free[math.random(#free)]
     local pos = nodes[id].pos
-    local target = PickNext(nil, id)
-    if not target or Occupied(pos) then return end
 
     local pick = pool[math.random(#pool)]
     local car = ents.Create(pick.data.Class)
@@ -374,7 +439,7 @@ local function SpawnCar()
     car:SetSkin(tune.skin < 0 and math.random(0, car:SkinCount() - 1) or tune.skin)
     if tune.color then car:SetColor(HSVToColor(math.random(0, 359), 0.6, 0.9)) end
 
-    cars[car] = { node = target, after = PickNext(id, target), moved = CurTime() }
+    cars[car] = { node = target, after = T.PickNext(id, target), moved = CurTime() }
 end
 
 local function CornerSpeed(cos)
@@ -387,16 +452,42 @@ local function BrakeSpeed(speed, dist)
 end
 
 local function IsObstacle(ent)
-    return IsValid(ent) and (ent:IsPlayer() or ent:IsNPC() or ent:IsVehicle() or ent:GetMoveType() == MOVETYPE_VPHYSICS)
+    return IsValid(ent) and (ent:IsPlayer() or ent:IsNPC() or ent:IsNextBot() or ent:IsVehicle() or ent:GetMoveType() == MOVETYPE_VPHYSICS)
+end
+
+local function SeatDriver(car, tune)
+    local seat = car:GetAttachment(car:LookupAttachment("vehicle_driver_eyes"))
+    if not seat then return end
+
+    local driver = ents.Create("prop_dynamic")
+    if not IsValid(driver) then return end
+
+    driver:SetModel(RandomModel())
+    driver:SetPos(seat.Pos + seat.Ang:Forward() * (tune.seatForward - 8) + seat.Ang:Up() * (tune.seatUp - 32))
+    driver:SetAngles(seat.Ang)
+    driver:SetParent(car)
+    driver:Spawn()
+    driver:SetNotSolid(true)
+    driver:ResetSequence(driver:LookupSequence("drive_jeep"))
+    car:DeleteOnRemove(driver)
+    return driver
 end
 
 local function Drive(car, state)
-    if IsValid(car:GetDriver()) then
+    local tune = cfg.tune[car.VehicleName] or T.CarDefaults
+    local taken = IsValid(car:GetDriver())
+
+    if IsValid(state.driver) then
+        state.driver:SetNoDraw(taken)
+    elseif cfg.drivers and not taken then
+        state.driver = SeatDriver(car, tune)
+    end
+
+    if taken then
         state.moved = CurTime()
         return true
     end
 
-    local tune = cfg.tune[car.VehicleName] or T.CarDefaults
     local pos = car:GetPos()
     local speed = car:GetVelocity():Length()
     local reach = 120 + speed * 0.3
@@ -409,7 +500,7 @@ local function Drive(car, state)
         state.node = state.after
         if not nodes[state.node] then return false end
 
-        state.after = PickNext(old, state.node)
+        state.after = T.PickNext(old, state.node)
         aim = nodes[state.node].pos
         rel = car:WorldToLocal(aim)
         dist = pos:Distance(aim)
@@ -460,10 +551,37 @@ local function Drive(car, state)
     return true
 end
 
-local function RemoveCars()
-    for car in pairs(cars) do
-        if IsValid(car) then car:Remove() end
-        cars[car] = nil
+local function RunOver(walker)
+    local center = walker:WorldSpaceCenter()
+
+    for _, car in ipairs(ents.FindInSphere(center, 200)) do
+        local velocity = car:GetVelocity()
+        if car:IsVehicle() and velocity:Length() > HIT_SPEED
+            and car:WorldToLocal(center):WithinAABox(car:OBBMins() - Vector(16, 16, 30), car:OBBMaxs() + Vector(16, 16, 30)) then
+            local driver = car:GetDriver()
+            local dmg = DamageInfo()
+            dmg:SetDamage(walker:Health())
+            dmg:SetDamageType(DMG_VEHICLE)
+            dmg:SetAttacker(IsValid(driver) and driver or car)
+            dmg:SetInflictor(car)
+            dmg:SetDamagePosition(center)
+            dmg:SetDamageForce(velocity * 80)
+            walker:TakeDamageInfo(dmg)
+            return
+        end
+    end
+end
+
+local function RemoveAll(list)
+    for ent in pairs(list) do
+        if IsValid(ent) then ent:Remove() end
+        list[ent] = nil
+    end
+end
+
+local function RemoveDrivers()
+    for _, state in pairs(cars) do
+        if IsValid(state.driver) then state.driver:Remove() end
     end
 end
 
@@ -478,7 +596,10 @@ local function CarName(car)
     end
 end
 
-timer.Create("hl2_traffic_spawn", 1, 0, SpawnCar)
+timer.Create("hl2_traffic_spawn", 1, 0, function()
+    SpawnCar()
+    SpawnWalker()
+end)
 
 timer.Create("hl2_traffic_drive", 0.1, 0, function()
     local despawn = cfg.spawnMax + 2000
@@ -495,12 +616,32 @@ timer.Create("hl2_traffic_drive", 0.1, 0, function()
             cars[car] = nil
         end
     end
+
+    for walker in pairs(walkers) do
+        if not IsValid(walker) then
+            walkers[walker] = nil
+        elseif not nodes[walker.Node] or CurTime() > walker.Deadline or PlayerDist(walker:GetPos(), players) > despawn * despawn then
+            walker:Remove()
+            walkers[walker] = nil
+        else
+            RunOver(walker)
+        end
+    end
+end)
+
+hook.Add("EntityFireBullets", "hl2_traffic", function(ent)
+    local pos = ent:GetPos()
+    for walker in pairs(walkers) do
+        if IsValid(walker) and walker:GetPos():DistToSqr(pos) < 2250000 then walker:Panic(pos) end
+    end
 end)
 
 local function SendConfig(ply, open)
-    local data = { on = cfg.on, cars = cfg.cars, tune = cfg.tune }
-    for _, field in ipairs(T.GeneralFields) do
-        data[field.key] = cfg[field.key]
+    local data = { on = cfg.on, cars = cfg.cars, tune = cfg.tune, people = cfg.people }
+    for _, fields in ipairs({ T.GeneralFields, T.PeopleFields }) do
+        for _, field in ipairs(fields) do
+            data[field.key] = cfg[field.key]
+        end
     end
 
     net.Start("hl2_traffic_admin")
@@ -513,7 +654,7 @@ local function Command(name, func)
     concommand.Add("hl2_traffic_" .. name, function(ply)
         if IsValid(ply) and not ply:IsAdmin() then return end
         local text, keep = func(ply)
-        if not keep then RemoveCars() end
+        if not keep then RemoveAll(cars) end
         Save()
 
         if IsValid(ply) then
@@ -527,16 +668,24 @@ Command("start", function()
     if table.IsEmpty(nodes) then return "Lege zuerst eine Route an." end
 
     cfg.on = true
-    return "Gestartet: " .. cfg.max .. " Autos, " .. cfg.speed .. " km/h."
+    RemoveAll(walkers)
+
+    local text = "Gestartet: bis zu " .. cfg.max .. " Autos mit " .. cfg.speed .. " km/h"
+    for _, node in pairs(nodes) do
+        if node.walk then return text .. " und " .. cfg.walkers .. " Fußgänger." end
+    end
+    return text .. ". Für Fußgänger fehlt noch ein Gehweg."
 end)
 
 Command("stop", function()
     cfg.on = false
+    RemoveAll(walkers)
     return "Gestoppt."
 end)
 
 Command("clear", function()
     cfg.on = false
+    RemoveAll(walkers)
     T.Remove(table.GetKeys(nodes))
     return "Alle Routen auf dieser Map gelöscht."
 end)
@@ -577,23 +726,23 @@ local function Sanitize(fields, values, target)
     end
 end
 
-local function SetActive(op, selected, jeeps)
+local function Choose(op, selected, all, current)
     local active = {}
 
-    for name in pairs(jeeps) do
-        local on = #cfg.cars == 0 or table.HasValue(cfg.cars, name)
+    for name in pairs(all) do
+        local on = #current == 0 or table.HasValue(current, name)
         if selected[name] then on = op ~= "off" elseif op == "only" then on = false end
         if on then table.insert(active, name) end
     end
 
-    if #active == 0 then return false end
-    SetCars(#active == table.Count(jeeps) and {} or active)
-    RemoveCars()
-    return true
+    return active
 end
 
-local function SendCars(ply)
-    local active = {}
+local function SendActive(ply)
+    local active, walking = {}, {}
+    for walker in pairs(walkers) do
+        if IsValid(walker) then table.insert(walking, walker:GetPos()) end
+    end
     for car in pairs(cars) do
         if IsValid(car) then
             table.insert(active, {
@@ -607,6 +756,7 @@ local function SendCars(ply)
 
     net.Start("hl2_traffic_cars")
     net.WriteTable(active)
+    net.WriteTable(walking)
     net.Send(ply)
 end
 
@@ -618,13 +768,13 @@ net.Receive("hl2_traffic_admin", function(_, ply)
 
     local op, data = net.ReadString(), net.ReadTable()
     if op == "map" then
-        SendCars(ply)
+        SendActive(ply)
         return
     end
 
     if op == "general" or op == "start" then
         Sanitize(T.GeneralFields, data, cfg)
-        if table.Count(cars) > cfg.max then RemoveCars() end
+        if table.Count(cars) > cfg.max then RemoveAll(cars) end
         for car in pairs(cars) do
             if IsValid(car) then car:Fire(cfg.lock and "Lock" or "Unlock") end
         end
@@ -633,10 +783,14 @@ net.Receive("hl2_traffic_admin", function(_, ply)
             concommand.Run(ply, "hl2_traffic_start", {}, "")
             return
         end
+    elseif op == "people" then
+        Sanitize(T.PeopleFields, data, cfg)
+        if table.Count(walkers) > cfg.walkers then RemoveAll(walkers) end
+        RemoveDrivers()
     elseif op ~= "open" then
-        local jeeps, selected = T.Jeeps(), {}
+        local all, selected = data.people and player_manager.AllValidModels() or T.Jeeps(), {}
         for _, name in ipairs(data.names) do
-            if jeeps[name] then selected[name] = true end
+            if all[name] then selected[name] = true end
         end
 
         if op == "tune" then
@@ -645,8 +799,19 @@ net.Receive("hl2_traffic_admin", function(_, ply)
                 Sanitize(T.CarFields, data.values, cfg.tune[name])
             end
             pool = nil
-        elseif not SetActive(op, selected, jeeps) then
-            ply:ChatPrint("[Traffic] Mindestens ein Auto muss an bleiben.")
+            RemoveDrivers()
+        else
+            local active = Choose(op, selected, all, data.people and cfg.people or cfg.cars)
+            if #active == 0 then
+                ply:ChatPrint("[Traffic] Mindestens " .. (data.people and "eine Figur" or "ein Auto") .. " muss an bleiben.")
+            elseif data.people then
+                cfg.people = active
+                RemoveAll(walkers)
+                RemoveDrivers()
+            else
+                SetCars(#active == table.Count(all) and {} or active)
+                RemoveAll(cars)
+            end
         end
     end
 
