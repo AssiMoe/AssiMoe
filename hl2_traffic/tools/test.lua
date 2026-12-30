@@ -45,12 +45,15 @@ function E:IsEngineStarted() return self.engine end
 function E:GetPhysicsObject() return { valid = true, Wake = function() end } end
 function E:Remove() self.valid = false entities[self] = nil end
 function E:GetVehicle() return self.veh end
+function E:GetEyeTrace() return { Entity = self.looksAt } end
+function E:SetModel(m) self.model = m end
+function E:GetModel() return self.model end
 function E:SetNWInt(k, v) self.nw[k] = v end
 function E:GetNWInt(k) return self.nw[k] or 0 end
 E.SetNWBool = E.SetNWInt
 function E:ChatPrint(t) self.chat[#self.chat + 1] = t end
 function E:GetInfoNum(k, d) return self.info and self.info[k] or d end
-for _, name in ipairs({ "SetModel", "SetKeyValue", "Spawn", "Activate", "SetVehicleClass", "Fire" }) do E[name] = function() end end
+for _, name in ipairs({ "SetKeyValue", "Spawn", "Activate", "SetVehicleClass", "Fire" }) do E[name] = function() end end
 
 local function Copy(t)
     if type(t) ~= "table" or getmetatable(t) == V then return t end
@@ -78,6 +81,7 @@ local function Realm(client)
         HasValue = function(t, x) for _, v in pairs(t) do if v == x then return true end end return false end,
         GetKeys = function(t) local k = {} for key in pairs(t) do k[#k + 1] = key end return k end,
         Count = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end,
+        RemoveByValue = function(t, x) for k, v in ipairs(t) do if v == x then table.remove(t, k) return k end end return false end,
         IsEmpty = function(t) return next(t) == nil end
     }, { __index = table })
     env.net = {
@@ -103,19 +107,20 @@ local function Realm(client)
             return { Fraction = best, Entity = hit }
         end
     }
-    env.file = { CreateDir = function() end, Exists = function(p) return p == "models/buggy.mdl" end, Read = function(p) return files[p] end, Write = function(p, d) files[p] = d end }
+    env.file = { CreateDir = function() end, Exists = function(p) return p ~= "models/fehlt.mdl" end, Read = function(p) return files[p] end, Write = function(p, d) files[p] = d end }
     env.game = { GetMap = function() return "test" end }
     env.hook = { Add = function() end }
     env.timer = { Create = function(name, delay, reps, f) timers[name] = { at = now + delay, delay = delay, reps = reps, f = f } end }
-    env.concommand = { Add = function(name, f) commands[name] = f end }
+    env.concommand = { Add = function(name, f) commands[name] = f end, Run = function(p, name) commands[name](p) end }
     env.player = { GetAll = function() return players end }
     env.list = { Get = function() return {
         Jeep = { Class = "prop_vehicle_jeep_old", Model = "models/buggy.mdl", KeyValues = { vehiclescript = "x" } },
+        Jalopy = { Class = "prop_vehicle_jeep", Model = "models/vehicle.mdl" },
         Fehlt = { Class = "prop_vehicle_jeep", Model = "models/fehlt.mdl" },
         Airboat = { Class = "prop_vehicle_airboat", Model = "models/airboat.mdl" }
     } end }
     env.ents = {
-        Create = function(class) assert(class == "prop_vehicle_jeep_old") return Entity("car", Vec(0, 0, 0)) end,
+        Create = function(class) assert(class:find("^prop_vehicle_jeep")) return Entity("car", Vec(0, 0, 0)) end,
         FindInSphere = function(p, r) local t = {} for e in pairs(entities) do if e.pos:Distance(p) < r then t[#t + 1] = e end end return t end
     }
     env.undo = { Create = function() end, AddFunction = function(f) undone = f end, SetPlayer = function() end, Finish = function() end }
@@ -231,6 +236,41 @@ commands.hl2_traffic_start(ply)
 Step(120)
 assert(Count(T.Cars) >= 6 and Count(T.Cars) <= 8)
 print("Dauerlauf mit 8 Autos: " .. Count(T.Cars) .. " aktiv")
+
+local function Names()
+    local names = {}
+    for c in pairs(T.Cars) do names[c.VehicleName] = true end
+    return names
+end
+local jalopy = Entity("car", Vec(1500, 1500, 0))
+jalopy.manual, jalopy.model = true, "models/Vehicle.mdl"
+ply.looksAt = wall
+commands.hl2_traffic_car(ply)
+assert(Count(T.Cars) >= 6 and ply.chat[#ply.chat]:find("Kein Auto"), "a miss must not touch the traffic")
+ply.admin = false
+ply.looksAt = jalopy
+commands.hl2_traffic_car(ply)
+assert(Count(T.Cars) >= 6)
+ply.admin = nil
+assert(tool:LeftClick({ HitPos = jalopy.pos, Entity = jalopy }) and Count(T.Nodes) == 4)
+Step(30)
+assert(Names().Jalopy and not Names().Jeep, "only the selected car may spawn")
+assert(files["hl2_traffic/test.json"].cars[1] == "Jalopy")
+local jeep = Entity("car", Vec(1500, 1700, 0))
+jeep.manual, jeep.VehicleName = true, "Jeep"
+ply.veh = jeep
+commands.hl2_traffic_car(ply)
+assert(ply.chat[#ply.chat]:find("Jalopy, Jeep"), "sitting in a car wins over looking at one")
+ply.veh = nil
+commands.hl2_traffic_car(ply)
+Step(30)
+assert(Names().Jeep and not Names().Jalopy, "second click must deselect")
+commands.hl2_traffic_allcars(ply)
+Step(60)
+assert(Names().Jeep and Names().Jalopy)
+jalopy:Remove()
+jeep:Remove()
+print("Autoauswahl: ansehen, drinsitzen, abwählen, alle")
 
 ply.pos = Vec(90000, 0, 0)
 Step(2)

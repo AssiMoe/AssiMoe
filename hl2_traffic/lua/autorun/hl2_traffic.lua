@@ -1,6 +1,5 @@
 AddCSLuaFile()
 
-local CARS = {}
 local MAX_NODES = 2000
 local MAX_LINKS = 7
 local SPAWN_MIN = 1000
@@ -83,6 +82,7 @@ file.CreateDir("hl2_traffic")
 local path = "hl2_traffic/" .. game.GetMap() .. ".json"
 local cfg = util.JSONToTable(file.Read(path, "DATA") or "{}") or {}
 cfg.nodes = cfg.nodes or {}
+cfg.cars = cfg.cars or {}
 cfg.max = cfg.max or 10
 cfg.speed = cfg.speed or 50
 T.Nodes = cfg.nodes
@@ -287,11 +287,14 @@ local function Occupied(pos)
     return false
 end
 
+local function IsJeep(data)
+    return data and (data.Class == "prop_vehicle_jeep" or data.Class == "prop_vehicle_jeep_old")
+end
+
 local function LoadPool()
     pool = {}
     for name, data in pairs(list.Get("Vehicles")) do
-        local jeep = data.Class == "prop_vehicle_jeep" or data.Class == "prop_vehicle_jeep_old"
-        if jeep and (#CARS == 0 or table.HasValue(CARS, name)) and file.Exists(data.Model, "GAME") then
+        if IsJeep(data) and (#cfg.cars == 0 or table.HasValue(cfg.cars, name)) and file.Exists(data.Model, "GAME") then
             table.insert(pool, { name = name, data = data })
         end
     end
@@ -424,6 +427,17 @@ local function RemoveCars()
     end
 end
 
+local function CarName(car)
+    if not IsValid(car) or not car:IsVehicle() then return end
+
+    local all = list.Get("Vehicles")
+    if IsJeep(all[car.VehicleName]) then return car.VehicleName end
+
+    for name, data in pairs(all) do
+        if IsJeep(data) and string.lower(data.Model) == string.lower(car:GetModel()) then return name end
+    end
+end
+
 timer.Create("hl2_traffic_spawn", 1, 0, SpawnCar)
 
 timer.Create("hl2_traffic_drive", 0.1, 0, function()
@@ -445,8 +459,8 @@ end)
 local function Command(name, func)
     concommand.Add("hl2_traffic_" .. name, function(ply)
         if IsValid(ply) and not ply:IsAdmin() then return end
-        RemoveCars()
-        local text = func(ply)
+        local text, keep = func(ply)
+        if not keep then RemoveCars() end
         if IsValid(ply) then ply:ChatPrint("[Traffic] " .. text) end
         Save()
     end)
@@ -473,4 +487,25 @@ Command("clear", function()
     cfg.on = false
     T.Remove(table.GetKeys(nodes))
     return "Alle Routen auf dieser Map gelöscht."
+end)
+
+local function SetCars(names)
+    cfg.cars = names
+    pool = nil
+    return "Autos: " .. (#names > 0 and table.concat(names, ", ") or "alle auf Jeep-Basis") .. "."
+end
+
+Command("car", function(ply)
+    if not IsValid(ply) then return nil, true end
+
+    local car = ply:GetVehicle()
+    local name = CarName(IsValid(car) and car or ply:GetEyeTrace().Entity)
+    if not name then return "Kein Auto auf Jeep-Basis. Setz dich rein oder sieh es direkt an.", true end
+
+    if not table.RemoveByValue(cfg.cars, name) then table.insert(cfg.cars, name) end
+    return SetCars(cfg.cars)
+end)
+
+Command("allcars", function()
+    return SetCars({})
 end)
