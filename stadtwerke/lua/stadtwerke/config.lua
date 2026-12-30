@@ -1,0 +1,41 @@
+Stadtwerke.Config = {
+    Job = {
+        name = "Stadtwerke",
+        color = Color(15, 98, 254),
+        model = { "models/player/Group01/male_07.mdl", "models/player/Group01/female_02.mdl" },
+        description = [[Du hältst die Stadt am Laufen.
+Repariere Stromkästen, Laternen und Wasserleitungen.
+Werkzeug und Absperrungen liegen im Kofferraum deines Fahrzeugs: ans Heck stellen und E drücken.
+Rechtsklick mit dem Werkzeug zeigt die Aufträge.]],
+        weapons = { "weapon_stadtwerke" },
+        command = "stadtwerke",
+        max = 4,
+        salary = 45,
+        admin = 0,
+        vote = false,
+        hasLicense = false
+    },
+
+    -- Dienstwagen im F4-Menü, false schaltet ihn ab
+    Vehicle = { name = "Jeep", model = "models/buggy.mdl", price = 500 },
+
+    BreakInterval = 120,
+    MaxBroken = 3,
+    ClaimTime = 300,
+
+    Types = {
+        strom = { name = "Stromkasten", tool = "zange", time = 8, pay = 250, effect = "spark" },
+        laterne = { name = "Laterne", tool = "lampe", time = 6, pay = 200, effect = "spark" },
+        wasser = { name = "Wasserleitung", tool = "rohrzange", time = 10, pay = 300, effect = "water" }
+    },
+
+    -- carry macht aus einem Teil eine Absperrung: so viele trägt man auf einmal
+    Items = {
+        { id = "zange", name = "Isolierzange", model = "models/props_c17/tools_pliers01a.mdl", stock = 1 },
+        { id = "lampe", name = "Ersatzlampe", model = "models/maxofs2d/light_tubular.mdl", stock = 1 },
+        { id = "rohrzange", name = "Rohrzange", model = "models/props_c17/tools_wrench01a.mdl", stock = 1 },
+        { id = "pylone", name = "Pylone", model = "models/props_junk/TrafficCone001a.mdl", stock = 8, carry = 4 },
+        { id = "schranke", name = "Absperrschranke", model = "models/props_wasteland/barricade002a.mdl", stock = 4, carry = 1 },
+        { id = "warnleuchte", name = "Warnleuchte", model = "models/props_junk/TrafficCone001a.mdl", stock = 4, carry = 2, light = true }
+    }
+}

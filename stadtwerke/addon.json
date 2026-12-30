@@ -1,0 +1,9 @@
+{
+    "title": "Stadtwerke",
+    "type": "ServerContent",
+    "tags": [ "roleplay", "fun" ],
+    "ignore": [
+        "tools/*",
+        "README.md"
+    ]
+}
