@@ -1,6 +1,7 @@
 local root = arg[0]:match("^(.*)tools/test%.lua$") or "./"
 local now, timers, commands, wire, entities, players = 0, {}, {}, {}, {}, {}
-local world, files, undone = nil, {}, nil
+local world, files, undone, channel = nil, {}, nil, nil
+local panels, admin = {}, nil
 
 local V = {}
 V.__index = V
@@ -52,8 +53,12 @@ function E:SetNWInt(k, v) self.nw[k] = v end
 function E:GetNWInt(k) return self.nw[k] or 0 end
 E.SetNWBool = E.SetNWInt
 function E:ChatPrint(t) self.chat[#self.chat + 1] = t end
-function E:GetInfoNum(k, d) return self.info and self.info[k] or d end
-for _, name in ipairs({ "SetKeyValue", "Spawn", "Activate", "SetVehicleClass", "Fire" }) do E[name] = function() end end
+function E:GetDriver() return self.driver end
+function E:SetSkin(n) self.skin = n end
+function E:SkinCount() return 3 end
+function E:SetColor(c) self.color = c end
+function E:Fire(input) self.input = input end
+for _, name in ipairs({ "SetKeyValue", "Spawn", "Activate", "SetVehicleClass" }) do E[name] = function() end end
 
 local function Copy(t)
     if type(t) ~= "table" or getmetatable(t) == V then return t end
@@ -62,12 +67,47 @@ local function Copy(t)
     return c
 end
 
+local P = {}
+P.__index = function(_, k) return P[k] or (k:find("^%u") and function() end or nil) end
+function P:SetText(t) self.text = t end
+function P:SetMinMax(a, b) self.min, self.max = a, b end
+function P:SetMax(b) self.max = b end
+function P:SetValue(v) self.value = self.min and math.max(self.min, math.min(self.max, v)) or v end
+function P:GetValue() return self.value or "" end
+function P:GetChecked() return self.value end
+function P:Clear() self.lines, self.selected = {}, {} end
+function P:GetLines() return self.lines end
+function P:GetSelected() return self.selected end
+function P:AddLine(...) local l = setmetatable({ cells = { ... } }, P) table.insert(self.lines, l) return l end
+function P:SetColumnText(i, t) self.cells[i] = t end
+function P:Select(car)
+    for _, l in ipairs(self.lines) do if l.car == car then self.selected = { l } self:OnRowSelected(1, l) return l end end
+    error("no line for " .. car)
+end
+function P:SelectFirstItem() if self.lines[1] then self:Select(self.lines[1].car) end end
+local function Find(text, nth)
+    for _, p in ipairs(panels) do
+        if p.text == text or p.class == text then nth = (nth or 1) - 1 if nth == 0 then return p end end
+    end
+    error("no panel " .. text)
+end
+local function Click(text) Find(text):DoClick() end
+
 local function Realm(client)
     local cursor = 0
     local env = setmetatable({ CLIENT = client, SERVER = not client }, { __index = _G })
     local function Write(v) wire[#wire + 1] = v end
     local function Bits(v, bits) assert(v >= 0 and v < 2 ^ bits, "overflow") Write(v) end
     local function Read() cursor = cursor + 1 return wire[cursor] end
+    env.receivers = {}
+    env.isbool = function(v) return type(v) == "boolean" end
+    env.HSVToColor = function(h) return h end
+    env.SortedPairs = pairs
+    env.NumModelSkins = function() return 3 end
+    env.ScrW, env.ScrH = function() return 1920 end, function() return 1080 end
+    env.RunConsoleCommand = function(name) commands[name](admin) end
+    env.Derma_Query = function(_, _, _, yes) yes() end
+    env.vgui = { Create = function(class) local p = setmetatable({ class = class, valid = true, lines = {}, selected = {} }, P) panels[#panels + 1] = p return p end }
     env.AddCSLuaFile = function() end
     env.Vector, env.Color, env.Angle = Vec, function() end, function(p, y, r) return { p = p, y = y, r = r } end
     env.IsValid = function(e) return type(e) == "table" and e.valid == true end
@@ -79,16 +119,20 @@ local function Realm(client)
     }, { __index = math })
     env.table = setmetatable({
         HasValue = function(t, x) for _, v in pairs(t) do if v == x then return true end end return false end,
+        Copy = Copy,
         GetKeys = function(t) local k = {} for key in pairs(t) do k[#k + 1] = key end return k end,
         Count = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end,
         RemoveByValue = function(t, x) for k, v in ipairs(t) do if v == x then table.remove(t, k) return k end end return false end,
         IsEmpty = function(t) return next(t) == nil end
     }, { __index = table })
     env.net = {
-        Start = function() wire = {} end, Broadcast = function() world.cl.receive() end, Send = function() world.cl.receive() end,
-        SendToServer = function() end, WriteUInt = Bits, WriteBool = Write, WriteVector = Write,
-        ReadUInt = Read, ReadBool = Read, ReadVector = Read,
-        Receive = function(_, f) env.receive = function(...) cursor = 0 f(...) end end
+        Start = function(name) wire, channel = {}, name end,
+        Broadcast = function() world.cl.receivers[channel]() end, Send = function() world.cl.receivers[channel]() end,
+        SendToServer = function() world.sv.receivers[channel](0, admin) end,
+        WriteUInt = Bits, WriteBool = function(v) assert(type(v) == "boolean") Write(v) end, WriteVector = Write, WriteString = Write,
+        WriteTable = function(t) Write(Copy(t)) end,
+        ReadUInt = Read, ReadBool = Read, ReadVector = Read, ReadString = Read, ReadTable = Read,
+        Receive = function(name, f) env.receivers[name] = function(...) cursor = 0 f(...) end end
     }
     env.util = {
         AddNetworkString = function() end, TableToJSON = Copy, JSONToTable = function(t) return type(t) == "table" and Copy(t) or nil end,
@@ -124,7 +168,7 @@ local function Realm(client)
         FindInSphere = function(p, r) local t = {} for e in pairs(entities) do if e.pos:Distance(p) < r then t[#t + 1] = e end end return t end
     }
     env.undo = { Create = function() end, AddFunction = function(f) undone = f end, SetPlayer = function() end, Finish = function() end }
-    env.language = { Add = function() end }
+    env.language = { Add = function() end, GetPhrase = function(t) return t end }
     return env
 end
 
@@ -134,8 +178,10 @@ end
 
 local function Boot()
     timers, commands, entities = {}, {}, {}
+    panels = {}
     world = { sv = Realm(false), cl = Realm(true) }
     Load(world.cl, "lua/autorun/hl2_traffic.lua")
+    Load(world.cl, "lua/autorun/client/hl2_traffic_menu.lua")
     Load(world.sv, "lua/autorun/hl2_traffic.lua")
     world.sv.TOOL = { ClientConVar = {} }
     Load(world.sv, "lua/weapons/gmod_tool/stools/hl2_traffic.lua")
@@ -172,6 +218,12 @@ local function Synced(T)
     assert(Count(other) == Count(T.Nodes))
     for id, node in pairs(T.Nodes) do assert(table.concat(node.next, ",") == table.concat(other[id].next, ",")) end
 end
+local function Start(max, kmh)
+    commands.hl2_traffic_menu()
+    Find("Anzahl Autos"):SetValue(max)
+    Find("Tempo (km/h)"):SetValue(kmh)
+    Click("Übernehmen und Traffic starten")
+end
 local function OffRoute(T, pos)
     local best = math.huge
     for _, node in pairs(T.Nodes) do
@@ -186,7 +238,7 @@ end
 
 math.randomseed(1)
 local ply = Entity("player", Vec(1500, 1500, 0))
-players = { ply }
+players, admin = { ply }, ply
 local T, tool = Boot()
 entities[ply] = true
 tool.GetOwner = function() return ply end
@@ -200,12 +252,12 @@ Synced(T)
 ply.admin = false
 assert(not tool:LeftClick({ HitPos = Vec(9, 900, 0) }) and not tool:Reload({ HitPos = corners[1] }))
 commands.hl2_traffic_clear(ply)
-assert(Count(T.Nodes) == 4)
+commands.hl2_traffic_menu()
+assert(Count(T.Nodes) == 4 and #panels == 0 and ply.chat[#ply.chat]:find("Nur für Admins"))
 ply.admin = nil
 
 for _, kmh in ipairs({ 30, 50, 80 }) do
-    ply.info = { hl2_traffic_max = 1, hl2_traffic_speed = kmh }
-    commands.hl2_traffic_start(ply)
+    Start(1, kmh)
     Step(3)
     local car = next(T.Cars)
     assert(car, "no car spawned")
@@ -231,8 +283,7 @@ assert(not car.valid, "stuck car must be replaced")
 print(("Hindernis bei 80 km/h: hält mit %d Units Abstand"):format(gap))
 wall:Remove()
 
-ply.info = { hl2_traffic_max = 8, hl2_traffic_speed = 50 }
-commands.hl2_traffic_start(ply)
+Start(8, 50)
 Step(120)
 assert(Count(T.Cars) >= 6 and Count(T.Cars) <= 8)
 print("Dauerlauf mit 8 Autos: " .. Count(T.Cars) .. " aktiv")
@@ -270,6 +321,50 @@ Step(60)
 assert(Names().Jeep and Names().Jalopy)
 jalopy:Remove()
 jeep:Remove()
+
+local view = Find("DListView")
+Click("Nur markierte fahren lassen")
+view:Select("Jalopy")
+Click("Nur markierte fahren lassen")
+Find("Tempo (0 = allgemein)"):SetValue(20)
+Find("Häufigkeit"):SetValue(9)
+Find("Skin (-1 = zufällig)"):SetValue(99)
+Find("Zufällige Farbe"):SetValue(true)
+Click("Für markierte Autos übernehmen")
+Step(40)
+assert(Names().Jalopy and not Names().Jeep)
+for c in pairs(T.Cars) do assert(c.v < 20 * 10.94 * 1.1 and c.color and c.skin == 2 and c.input == "Lock") end
+assert(view:Select("Jalopy").cells[3] == "An" and view:Select("Jeep").cells[3] == "Aus")
+assert(Find("Tempo (0 = allgemein)"):GetValue() == 0 and view:Select("Jalopy") and Find("Tempo (0 = allgemein)"):GetValue() == 20)
+Click("Markierte aus")
+assert(ply.chat[#ply.chat]:find("Mindestens ein Auto") and view:Select("Jalopy").cells[3] == "An")
+view:Select("Jeep")
+Click("Markierte an")
+assert(view:Select("Jeep").cells[3] == "An" and view:Select("Fehlt").cells[3] == "Aus")
+
+Find("Autos abschließen"):SetValue(false)
+Click("Übernehmen")
+Step(20)
+local taken = next(T.Cars)
+assert(taken.input ~= "Lock")
+taken.driver, taken.brake, taken.thr = ply, false, 0
+Step(15)
+assert(T.Cars[taken] and taken.thr == 0, "a player must keep control of an entered car")
+
+local function Raw(op, data)
+    world.cl.net.Start("hl2_traffic_admin")
+    world.cl.net.WriteString(op)
+    world.cl.net.WriteTable(data)
+    world.cl.net.SendToServer()
+end
+Raw("general", { max = 9999, speed = "x", stuck = 0 / 0, lock = "ja", nodes = {} })
+Raw("tune", { names = { "Jeep", "Airboat", "Quatsch" }, values = { steer = -5, skin = 1e9 } })
+Step(2)
+local saved = files["hl2_traffic/test.json"]
+assert(saved.max == 40 and saved.speed == 50 and saved.stuck == 10 and saved.lock == false and Count(saved.nodes) == 4)
+assert(saved.tune.Jeep.steer == 25 and saved.tune.Jeep.skin == 31 and saved.tune.Jeep.gap == 150)
+assert(not saved.tune.Airboat and not saved.tune.Quatsch and saved.tune.Jalopy.weight == 9)
+print("Admin-Panel: allgemein, je Auto, an/aus, Einsteigen, Eingaben geprüft")
 print("Autoauswahl: ansehen, drinsitzen, abwählen, alle")
 
 ply.pos = Vec(90000, 0, 0)
@@ -280,7 +375,7 @@ assert(files["hl2_traffic/test.json"].on and Count(files["hl2_traffic/test.json"
 T, tool = Boot()
 tool.GetOwner = function() return ply end
 assert(Count(T.Nodes) == 4)
-world.sv.receive(0, ply)
+world.sv.receivers.hl2_traffic(0, ply)
 Synced(T)
 Step(3)
 assert(Count(T.Cars) > 0, "traffic must resume after a map change")
@@ -311,8 +406,7 @@ ply.veh = nil
 ride:Remove()
 
 ply.pos = Vec(0, 0, 0)
-ply.info = { hl2_traffic_max = 1, hl2_traffic_speed = 60 }
-commands.hl2_traffic_start(ply)
+Start(1, 60)
 Step(3)
 car = next(T.Cars)
 local off = 0

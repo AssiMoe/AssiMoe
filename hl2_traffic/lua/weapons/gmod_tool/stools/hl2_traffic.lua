@@ -1,7 +1,5 @@
 TOOL.Category = "Traffic"
 TOOL.Name = "#tool.hl2_traffic.name"
-TOOL.ClientConVar["max"] = "10"
-TOOL.ClientConVar["speed"] = "50"
 TOOL.Information = {
     { name = "left" },
     { name = "right" },
@@ -69,17 +67,9 @@ end
 
 function TOOL.BuildCPanel(panel)
     panel:Help("Rechtsklick, einsteigen, Strecke abfahren. Zurück am Startpunkt schließt sich die Runde von selbst.")
-    panel:NumSlider("Anzahl Autos", "hl2_traffic_max", 1, 40, 0)
-    panel:NumSlider("Tempo (km/h)", "hl2_traffic_speed", 10, 100, 0)
+    panel:Button("Admin-Panel öffnen", "hl2_traffic_menu")
+    panel:Button("Traffic starten", "hl2_traffic_start")
+    panel:Button("Traffic stoppen", "hl2_traffic_stop")
     panel:Help("Autos wählen: Reinsetzen oder ansehen, dann Button drücken. Nochmal drücken wählt es wieder ab.")
     panel:Button("Dieses Auto an-/abwählen", "hl2_traffic_car")
-    panel:Button("Alle Autos zulassen", "hl2_traffic_allcars")
-    panel:Button("Traffic starten / übernehmen", "hl2_traffic_start")
-    panel:Button("Traffic stoppen", "hl2_traffic_stop")
-
-    panel:Button("Alle Routen löschen").DoClick = function()
-        Derma_Query("Alle Routen auf dieser Map löschen?", "HL2 Traffic", "Löschen", function()
-            RunConsoleCommand("hl2_traffic_clear")
-        end, "Abbrechen")
-    end
 end

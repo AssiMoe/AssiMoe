@@ -2,16 +2,44 @@ AddCSLuaFile()
 
 local MAX_NODES = 2000
 local MAX_LINKS = 7
-local SPAWN_MIN = 1000
-local SPAWN_MAX = 6000
-local DESPAWN = 8000
 local RECORD_STEP = 250
-local STUCK_TIME = 10
 local KMH = 10.94
 
 HL2Traffic = HL2Traffic or {}
 local T = HL2Traffic
 T.Nodes = T.Nodes or {}
+
+T.GeneralFields = {
+    { key = "max", label = "Anzahl Autos", min = 1, max = 40, default = 10 },
+    { key = "speed", label = "Tempo (km/h)", min = 10, max = 100, default = 50 },
+    { key = "spawnMin", label = "Spawn-Abstand mindestens", min = 300, max = 3000, default = 1000 },
+    { key = "spawnMax", label = "Spawn-Abstand höchstens", min = 3500, max = 15000, default = 6000 },
+    { key = "stuck", label = "Festhängende löschen (Sek.)", min = 5, max = 60, default = 10 },
+    { key = "lock", label = "Autos abschließen", default = true }
+}
+
+T.CarFields = {
+    { key = "weight", label = "Häufigkeit", min = 1, max = 10, default = 5 },
+    { key = "speed", label = "Tempo (0 = allgemein)", min = 0, max = 100, default = 0 },
+    { key = "accel", label = "Beschleunigung (%)", min = 20, max = 100, default = 100 },
+    { key = "steer", label = "Lenkung (%)", min = 25, max = 200, default = 100 },
+    { key = "gap", label = "Halteabstand (Units)", min = 100, max = 500, default = 150 },
+    { key = "skin", label = "Skin (-1 = zufällig)", min = -1, max = 31, default = 0 },
+    { key = "color", label = "Zufällige Farbe", default = false }
+}
+
+T.CarDefaults = {}
+for _, field in ipairs(T.CarFields) do
+    T.CarDefaults[field.key] = field.default
+end
+
+function T.Jeeps()
+    local jeeps = {}
+    for name, data in pairs(list.Get("Vehicles")) do
+        if data.Class == "prop_vehicle_jeep" or data.Class == "prop_vehicle_jeep_old" then jeeps[name] = data end
+    end
+    return jeeps
+end
 
 if CLIENT then
     local nodes = T.Nodes
@@ -77,14 +105,17 @@ if CLIENT then
 end
 
 util.AddNetworkString("hl2_traffic")
+util.AddNetworkString("hl2_traffic_admin")
 file.CreateDir("hl2_traffic")
 
 local path = "hl2_traffic/" .. game.GetMap() .. ".json"
 local cfg = util.JSONToTable(file.Read(path, "DATA") or "{}") or {}
 cfg.nodes = cfg.nodes or {}
 cfg.cars = cfg.cars or {}
-cfg.max = cfg.max or 10
-cfg.speed = cfg.speed or 50
+cfg.tune = cfg.tune or {}
+for _, field in ipairs(T.GeneralFields) do
+    if cfg[field.key] == nil then cfg[field.key] = field.default end
+end
 T.Nodes = cfg.nodes
 T.Cars = T.Cars or {}
 
@@ -287,15 +318,13 @@ local function Occupied(pos)
     return false
 end
 
-local function IsJeep(data)
-    return data and (data.Class == "prop_vehicle_jeep" or data.Class == "prop_vehicle_jeep_old")
-end
-
 local function LoadPool()
     pool = {}
-    for name, data in pairs(list.Get("Vehicles")) do
-        if IsJeep(data) and (#cfg.cars == 0 or table.HasValue(cfg.cars, name)) and file.Exists(data.Model, "GAME") then
-            table.insert(pool, { name = name, data = data })
+    for name, data in pairs(T.Jeeps()) do
+        if (#cfg.cars == 0 or table.HasValue(cfg.cars, name)) and file.Exists(data.Model, "GAME") then
+            for _ = 1, (cfg.tune[name] or T.CarDefaults).weight do
+                table.insert(pool, { name = name, data = data })
+            end
         end
     end
 end
@@ -310,7 +339,7 @@ local function SpawnCar()
 
     for id, node in pairs(nodes) do
         local dist = PlayerDist(node.pos, players)
-        if #node.next > 0 and dist > SPAWN_MIN * SPAWN_MIN and dist < SPAWN_MAX * SPAWN_MAX then
+        if #node.next > 0 and dist > cfg.spawnMin * cfg.spawnMin and dist < cfg.spawnMax * cfg.spawnMax then
             table.insert(free, id)
         end
     end
@@ -337,8 +366,12 @@ local function SpawnCar()
     car:SetVehicleClass(pick.name)
     car.VehicleName = pick.name
     car.VehicleTable = pick.data
-    car:Fire("Lock")
+    if cfg.lock then car:Fire("Lock") end
     car:StartEngine(true)
+
+    local tune = cfg.tune[pick.name] or T.CarDefaults
+    car:SetSkin(tune.skin < 0 and math.random(0, car:SkinCount() - 1) or tune.skin)
+    if tune.color then car:SetColor(HSVToColor(math.random(0, 359), 0.6, 0.9)) end
 
     cars[car] = { node = target, after = PickNext(id, target), moved = CurTime() }
 end
@@ -357,6 +390,12 @@ local function IsObstacle(ent)
 end
 
 local function Drive(car, state)
+    if IsValid(car:GetDriver()) then
+        state.moved = CurTime()
+        return true
+    end
+
+    local tune = cfg.tune[car.VehicleName] or T.CarDefaults
     local pos = car:GetPos()
     local speed = car:GetVelocity():Length()
     local reach = 120 + speed * 0.3
@@ -375,7 +414,7 @@ local function Drive(car, state)
         dist = pos:Distance(aim)
     end
 
-    local target = math.min(cfg.speed * KMH, CornerSpeed(rel.y / math.max(math.sqrt(rel.x * rel.x + rel.y * rel.y), 1)))
+    local target = math.min((tune.speed > 0 and tune.speed or cfg.speed) * KMH, CornerSpeed(rel.y / math.max(math.sqrt(rel.x * rel.x + rel.y * rel.y), 1)))
 
     local after = nodes[state.after]
     if after then
@@ -384,7 +423,7 @@ local function Drive(car, state)
     end
 
     local center = car:WorldSpaceCenter()
-    local length = 260 + speed * speed / 700
+    local length = tune.gap + 110 + speed * speed / 700
     local tr = util.TraceHull({
         start = center,
         endpos = center + (aim + Vector(0, 0, 35) - center):GetNormalized() * length,
@@ -394,17 +433,17 @@ local function Drive(car, state)
     })
 
     if IsObstacle(tr.Entity) then
-        target = math.min(target, BrakeSpeed(0, tr.Fraction * length - 150))
+        target = math.min(target, BrakeSpeed(0, tr.Fraction * length - tune.gap))
     end
 
     if speed > 30 then state.moved = CurTime() end
-    if CurTime() - state.moved > STUCK_TIME then return false end
+    if CurTime() - state.moved > cfg.stuck then return false end
 
     local stop = target < 40
     local throttle = 0
     if not stop then
         if target > speed then
-            throttle = math.min((target - speed) / 100, 1)
+            throttle = math.min((target - speed) / 100, tune.accel / 100)
         elseif speed - target > 80 and speed > 150 then
             throttle = -1
         end
@@ -413,7 +452,7 @@ local function Drive(car, state)
     if not car:IsEngineStarted() then car:StartEngine(true) end
     car:SetHandbrake(stop)
     car:SetThrottle(throttle)
-    car:SetSteering(math.Clamp(math.deg(math.atan2(rel.x, rel.y)) / 35, -1, 1), 0)
+    car:SetSteering(math.Clamp(math.deg(math.atan2(rel.x, rel.y)) / 35 * tune.steer / 100, -1, 1), 0)
 
     local phys = car:GetPhysicsObject()
     if throttle ~= 0 and IsValid(phys) then phys:Wake() end
@@ -430,17 +469,18 @@ end
 local function CarName(car)
     if not IsValid(car) or not car:IsVehicle() then return end
 
-    local all = list.Get("Vehicles")
-    if IsJeep(all[car.VehicleName]) then return car.VehicleName end
+    local jeeps = T.Jeeps()
+    if jeeps[car.VehicleName] then return car.VehicleName end
 
-    for name, data in pairs(all) do
-        if IsJeep(data) and string.lower(data.Model) == string.lower(car:GetModel()) then return name end
+    for name, data in pairs(jeeps) do
+        if string.lower(data.Model) == string.lower(car:GetModel()) then return name end
     end
 end
 
 timer.Create("hl2_traffic_spawn", 1, 0, SpawnCar)
 
 timer.Create("hl2_traffic_drive", 0.1, 0, function()
+    local despawn = cfg.spawnMax + 2000
     for ply, rec in pairs(recording) do
         Record(ply, rec)
     end
@@ -449,33 +489,44 @@ timer.Create("hl2_traffic_drive", 0.1, 0, function()
     for car, state in pairs(cars) do
         if not IsValid(car) then
             cars[car] = nil
-        elseif not nodes[state.node] or PlayerDist(car:GetPos(), players) > DESPAWN * DESPAWN or not Drive(car, state) then
+        elseif not nodes[state.node] or PlayerDist(car:GetPos(), players) > despawn * despawn or not Drive(car, state) then
             car:Remove()
             cars[car] = nil
         end
     end
 end)
 
+local function SendConfig(ply, open)
+    local data = { on = cfg.on, cars = cfg.cars, tune = cfg.tune }
+    for _, field in ipairs(T.GeneralFields) do
+        data[field.key] = cfg[field.key]
+    end
+
+    net.Start("hl2_traffic_admin")
+    net.WriteBool(open)
+    net.WriteTable(data)
+    net.Send(ply)
+end
+
 local function Command(name, func)
     concommand.Add("hl2_traffic_" .. name, function(ply)
         if IsValid(ply) and not ply:IsAdmin() then return end
         local text, keep = func(ply)
         if not keep then RemoveCars() end
-        if IsValid(ply) then ply:ChatPrint("[Traffic] " .. text) end
         Save()
+
+        if IsValid(ply) then
+            ply:ChatPrint("[Traffic] " .. text)
+            SendConfig(ply, false)
+        end
     end)
 end
 
-Command("start", function(ply)
+Command("start", function()
     if table.IsEmpty(nodes) then return "Lege zuerst eine Route an." end
 
-    if IsValid(ply) then
-        cfg.max = math.Clamp(math.floor(ply:GetInfoNum("hl2_traffic_max", 10)), 1, 40)
-        cfg.speed = math.Clamp(ply:GetInfoNum("hl2_traffic_speed", 50), 10, 100)
-    end
-
     cfg.on = true
-    return "Gestartet: " .. cfg.max .. " Autos, " .. math.Round(cfg.speed) .. " km/h."
+    return "Gestartet: " .. cfg.max .. " Autos, " .. cfg.speed .. " km/h."
 end)
 
 Command("stop", function()
@@ -492,7 +543,8 @@ end)
 local function SetCars(names)
     cfg.cars = names
     pool = nil
-    return "Autos: " .. (#names > 0 and table.concat(names, ", ") or "alle auf Jeep-Basis") .. "."
+    if #names == 0 then return "Autos: alle auf Jeep-Basis." end
+    return "Autos: " .. (#names > 8 and #names .. " Modelle" or table.concat(names, ", ")) .. "."
 end
 
 Command("car", function(ply)
@@ -508,4 +560,73 @@ end)
 
 Command("allcars", function()
     return SetCars({})
+end)
+
+local function Sanitize(fields, values, target)
+    for _, field in ipairs(fields) do
+        local value = values[field.key]
+        if field.min then
+            value = tonumber(value)
+            if value and value == value then
+                target[field.key] = math.Clamp(math.Round(value), field.min, field.max)
+            end
+        elseif isbool(value) then
+            target[field.key] = value
+        end
+    end
+end
+
+local function SetActive(op, selected, jeeps)
+    local active = {}
+
+    for name in pairs(jeeps) do
+        local on = #cfg.cars == 0 or table.HasValue(cfg.cars, name)
+        if selected[name] then on = op ~= "off" elseif op == "only" then on = false end
+        if on then table.insert(active, name) end
+    end
+
+    if #active == 0 then return false end
+    SetCars(#active == table.Count(jeeps) and {} or active)
+    RemoveCars()
+    return true
+end
+
+net.Receive("hl2_traffic_admin", function(_, ply)
+    if not ply:IsAdmin() then
+        ply:ChatPrint("[Traffic] Nur für Admins.")
+        return
+    end
+
+    local op, data = net.ReadString(), net.ReadTable()
+
+    if op == "general" or op == "start" then
+        Sanitize(T.GeneralFields, data, cfg)
+        if table.Count(cars) > cfg.max then RemoveCars() end
+        for car in pairs(cars) do
+            if IsValid(car) then car:Fire(cfg.lock and "Lock" or "Unlock") end
+        end
+
+        if op == "start" then
+            concommand.Run(ply, "hl2_traffic_start", {}, "")
+            return
+        end
+    elseif op ~= "open" then
+        local jeeps, selected = T.Jeeps(), {}
+        for _, name in ipairs(data.names) do
+            if jeeps[name] then selected[name] = true end
+        end
+
+        if op == "tune" then
+            for name in pairs(selected) do
+                cfg.tune[name] = table.Copy(T.CarDefaults)
+                Sanitize(T.CarFields, data.values, cfg.tune[name])
+            end
+            pool = nil
+        elseif not SetActive(op, selected, jeeps) then
+            ply:ChatPrint("[Traffic] Mindestens ein Auto muss an bleiben.")
+        end
+    end
+
+    if op ~= "open" then Save() end
+    SendConfig(ply, op == "open")
 end)
