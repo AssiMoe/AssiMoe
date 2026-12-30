@@ -1,3 +1,4 @@
+import json
 import pathlib
 import sqlite3
 
@@ -15,7 +16,19 @@ def query(text):
 
 
 g = lua.globals()
+
+
+def plain(value):
+    if type(value).__name__ != "_LuaTable":
+        return value
+    keys = list(value.keys())
+    return [plain(value[k]) for k in keys] if keys == list(range(1, len(keys) + 1)) else {k: plain(value[k]) for k in keys}
+
+
 g.dbquery = query
+g.tojson = lambda value: json.dumps(plain(value), ensure_ascii=False)
+g.fromjson = lambda text: lua.table_from(json.loads(text))
+g.html = (ROOT / "lua/blipmap/html.lua").read_text(encoding="utf-8")
 g.source = (ROOT / "lua/autorun/blipmap.lua").read_text(encoding="utf-8")
 lua.execute(r"""
 KEY_M, MOUSE_LEFT, MOUSE_RIGHT = 23, 107, 108
@@ -36,7 +49,11 @@ function ErrorNoHalt(text) error(text) end
 function ScrW() return 1920 end
 function ScrH() return 1080 end
 function Material(path) return { path = path, Width = function() return 16 end, Height = function() return 16 end } end
-util = { AddNetworkString = noop }
+util = { AddNetworkString = noop, TableToJSON = function(value) return tojson(value) end, JSONToTable = function(text) return fromjson(text) end,
+    Base64Encode = function(text) return text end }
+file = { Read = function(path) return not path:find("bin.png") and path or nil end }
+function AddCSLuaFile() end
+function include(path) assert(path == "blipmap/html.lua") return assert(loadstring(html))() end
 game = {
     GetMap = function() return "gm_o'test" end,
     GetWorld = function() return { GetModelBounds = function() return Vector(-6000, -3000, -800), Vector(10000, 5000, 1200) end } end
@@ -52,7 +69,8 @@ hook = {
     Add = function(name, id, callback) if name == "BlipMapCollect" then collectors[id] = callback else hooks[name] = callback end end,
     Run = function(name, ...) for _, callback in pairs(collectors) do assert(callback(...) == nil) end end
 }
-timer = { Create = function(_, _, _, callback) tick = callback end }
+timer = { Create = function(_, _, _, callback) tick = callback end, Simple = function(_, callback) callback() end }
+js = {}
 traffic = 0
 render = stub({ RenderView = function(data) view, shots = data, shots + 1 hidden = hooks.PrePlayerDraw() end })
 shots, convars, badges, uv = 0, {}, {}, nil
@@ -71,7 +89,7 @@ vgui = { Create = function(class)
     local panel = { Remove = function(self) self.removed = true end, SetPos = function(self, x, y) self.px, self.py = x, y end,
         GetPos = function(self) return self.px, self.py end, SetSize = function(self, w, h) self.w, self.h = w, h end,
         GetWide = function(self) return self.w end, GetTall = function(self) return self.h end, CursorPos = function() return cursorX, cursorY end,
-        GetValue = function() return typed end, GetSelectedIcon = function() return "icon16/flag_red.png" end }
+        AddFunction = function(_, _, _, callback) bm = callback end, QueueJavascript = function(_, code) js[code:match("^%w+")] = code:match("^%w+%((.*)%);$") end }
     created[class] = stub(panel)
     return created[class]
 end }
@@ -117,10 +135,11 @@ end
 function paint() drawn = {} created.EditablePanel.Paint() end
 function rightclick(x, y) cursorX, cursorY = x, y created.EditablePanel.OnMousePressed(nil, MOUSE_RIGHT) end
 function place(name, x, y)
-    typed = name
     rightclick(x, y)
     options["Blip hier setzen"]()
-    created.DButton.DoClick()
+    bm("ready", "{}")
+    bm("save", tojson({ name = name, icon = "icon16/flag_red.png" }))
+    bm("close", "{}")
 end
 aimYaw = 90
 load_realm("sv")
@@ -185,11 +204,11 @@ g.place("  ", 10, 10)
 g.place("x" * 101, 10, 10)
 assert count() == 2
 for name, icon in [("\n", "icon16/a.png"), ("x" * 101, "icon16/a.png"), ("x", "../a.png"), ("x", "icon16/a.vmt")]:
-    lua.execute("net.Start('blipmap_add') net.WriteString(...) net.WriteString((select(2, ...))) net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()", name, icon)
+    lua.execute("net.Start('blipmap_add') net.WriteUInt(0, 32) net.WriteString(...) net.WriteString((select(2, ...))) net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()", name, icon)
 assert count() == 2
 
 g.me.super = False
-lua.execute("net.Start('blipmap_add') net.WriteString('x') net.WriteString('icon16/a.png') net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()")
+lua.execute("net.Start('blipmap_add') net.WriteUInt(0, 32) net.WriteString('x') net.WriteString('icon16/a.png') net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()")
 lua.execute("net.Start('blipmap_remove') net.WriteUInt(1, 32) net.SendToServer()")
 g.options = None
 g.rightclick(100, 900)
@@ -220,8 +239,9 @@ g.rightclick(100, 900)
 g.options["Blip hier setzen"]()
 panel.OnKeyCodePressed(None, 23)
 assert not removed(panel)
-g.typed = "Zu"
-g.created.DButton.DoClick()
+g.bm("ready", "{}")
+g.bm("save", '{"name": "Zu", "icon": "icon16/flag_red.png"}')
+g.bm("close", "{}")
 panel.OnKeyCodePressed(None, 23)
 assert removed(panel)
 g.hooks.PlayerButtonDown(g.me, 23)
@@ -234,7 +254,7 @@ lua.execute("net.Start('blipmap_remove') net.WriteUInt(..., 32) net.SendToServer
 g.hooks.PostRender()
 g.hooks.HUDPaint()
 assert near(g.badges[14], 17 + size / 2, 17 + size / 2) and near(g.badges[14], *on_image(1000, -500))
-assert near(g.badges[6], 17 + size - 14, 17 + 14)
+assert near(g.badges[6], 17 + size / 2 + 96, 17 + size / 2 - 96)
 g.hooks.PlayerButtonDown(g.me, 23)
 g.created.DFrame.SetPos(g.created.DFrame, 1682, 421)
 g.hooks.PlayerButtonDown(g.me, 23)
@@ -278,10 +298,46 @@ assert shown() == {"Werkstatt"}
 g.worker = True
 assert shown() == {"Störung: Stromkasten", "Werkstatt"}
 assert g.drawn["Bank's 100% ✓"]
+
+admin = lambda action, **data: g.bm(action, json.dumps(data))
+sent = lambda name: json.loads(g.js[name])
+listed = lambda: {b["name"] for b in sent("render")}
+bank = db.execute("SELECT id FROM blipmap WHERE name LIKE 'Bank%'").fetchone()[0]
+g.created.DButton.DoClick()
+admin("ready")
+assert listed() == {"Bank's 100% ✓"} and sent("edit") == [] and len(sent("setup")) == 59
+admin("select", id=bank)
+assert sent("edit")["name"] == "Bank's 100% ✓"
+g.paint()
+assert near(g.drawn["Bank's 100% ✓"], 960, 540)
+g.rightclick(500, 300)
+g.options["Hierher verschieben: Bank's 100% ✓"]()
+g.paint()
+assert near(g.drawn["Bank's 100% ✓"], 500, 300)
+admin("save", name="Sparkasse", icon="icon16/money.png")
+g.paint()
+assert listed() == {"Sparkasse"} and near(g.drawn["Sparkasse"], 500, 300) and sent("edit") == []
+row = db.execute("SELECT * FROM blipmap WHERE id = ?", (bank,)).fetchone()
+assert (row["name"], row["icon"]) == ("Sparkasse", "icon16/money.png")
+admin("here")
+g.paint()
+assert near(g.drawn["Neuer Blip"], 960, 540) and sent("edit")["id"] == 0 and listed() == {"Sparkasse"}
+admin("cancel")
+g.paint()
+assert g.drawn["Neuer Blip"] is None
+before = g.traffic
+lua.execute("net.Start('blipmap_add') net.WriteUInt(999, 32) net.WriteString('Geist') net.WriteString('icon16/a.png') net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()")
+g.me.super = False
+lua.execute("net.Start('blipmap_add') net.WriteUInt(..., 32) net.WriteString('Klau') net.WriteString('icon16/a.png') net.WriteInt(0, 16) net.WriteInt(0, 16) net.SendToServer()", bank)
+g.me.super = True
+assert g.traffic == before + 2 and listed() == {"Sparkasse"}
+admin("select", id=bank)
+admin("remove")
+assert listed() == set() and db.execute("SELECT COUNT(*) FROM blipmap WHERE id = ?", (bank,)).fetchone()[0] == 0
+admin("close")
 g.hooks.PlayerButtonDown(g.me, 23)
-lua.execute("net.Start('blipmap_remove') net.WriteUInt(1, 32) net.SendToServer()")
 for pin in (True, False):
     lua.execute("local pin = ... collectors = { fern = function(_, add) add('fern', 'Fern', 'icon16/a.png', Vector(9000, -500), pin) end } tick() collectors = {} badges = {} hooks.HUDPaint()", pin)
-    assert (g.badges[6] is not None) == pin
+    assert near(g.badges[6], 1682 + size - 14, 421 + size / 2) if pin else g.badges[6] is None
     g.tick()
 print("OK")

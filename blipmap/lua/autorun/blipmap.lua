@@ -1,6 +1,7 @@
 local KEY = KEY_M
 
 if SERVER then
+    AddCSLuaFile("blipmap/html.lua")
     util.AddNetworkString("blipmap_open")
     util.AddNetworkString("blipmap_ready")
     util.AddNetworkString("blipmap_add")
@@ -78,14 +79,21 @@ if SERVER then
 
     net.Receive("blipmap_add", function(_, ply)
         if not ply:IsSuperAdmin() then return end
+        local id = net.ReadUInt(32)
         local name = string.Trim((net.ReadString():gsub("%c", " ")))
         local icon = net.ReadString()
         local x = net.ReadInt(16)
         local y = net.ReadInt(16)
         if name == "" or #name > 100 or #icon > 100 or not icon:match("^[%w_/%-]+%.png$") then return end
 
-        if query("INSERT INTO blipmap (map, name, icon, x, y) VALUES (%s, %s, %s, %d, %d)", map, str(name), str(icon), x, y) == false then return end
-        send(player.GetHumans(), tostring(sql.QueryValue("SELECT last_insert_rowid()")), name, icon, x, y, true)
+        if id == 0 then
+            if query("INSERT INTO blipmap (map, name, icon, x, y) VALUES (%s, %s, %s, %d, %d)", map, str(name), str(icon), x, y) == false then return end
+            id = sql.QueryValue("SELECT last_insert_rowid()")
+        else
+            local saved = query("UPDATE blipmap SET name = %s, icon = %s, x = %d, y = %d WHERE id = %d AND map = %s", str(name), str(icon), x, y, id, map)
+            if saved == false or tonumber(sql.QueryValue("SELECT changes()")) == 0 then return end
+        end
+        send(player.GetHumans(), tostring(id), name, icon, x, y, true)
     end)
 
     net.Receive("blipmap_remove", function(_, ply)
@@ -105,15 +113,25 @@ if SERVER then
 end
 
 local IMAGE_SIZE = 4096
-local MINI_SCALE = 10
+local MINI_SCALE = 20
 
 local miniX = CreateClientConVar("blipmap_x", "0.01", true, false, "", 0, 1)
 local miniY = CreateClientConVar("blipmap_y", "0.02", true, false, "", 0, 1)
 local texture = GetRenderTargetEx("blipmap_image", IMAGE_SIZE, IMAGE_SIZE, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_SEPARATE, bit.bor(4, 8), 0, IMAGE_FORMAT_BGRA8888)
 local image = CreateMaterial("blipmap_image", "UnlitGeneric", { ["$basetexture"] = texture:GetName() })
+local ICONS = {
+    "flag_red", "flag_yellow", "flag_green", "flag_blue", "star", "heart", "exclamation", "error", "information", "help",
+    "house", "building", "door", "key", "lock", "shield", "user_suit", "user", "group", "medal_gold_1",
+    "car", "lorry", "wrench", "wrench_orange", "cog", "paintbrush", "bricks", "box", "package", "anchor",
+    "money", "coins", "creditcards", "cart", "basket", "cup", "drink", "cake", "cut", "bell",
+    "pill", "lightning", "bomb", "weather_sun", "world", "map", "telephone", "phone", "email", "newspaper",
+    "book", "computer", "television", "camera", "film", "music", "controller", "sport_soccer", "sport_golf", "bin"
+}
+
 local badge = Color(20, 22, 26, 230)
 local blips = {}
-local frame, mini, dialog, area, refresh, rendering
+local images = {}
+local frame, mini, admin, selected, area, refresh, rendering
 
 local function takeImage()
     local mins, maxs = game.GetWorld():GetModelBounds()
@@ -155,7 +173,7 @@ local function drawMap(left, top, w, h, center, scale, isMini)
         surface.DrawTexturedRectUV(left, top, w, h, u, v, u + w * scale / area.size, v + h * scale / area.size)
     end
 
-    for _, blip in pairs(blips) do
+    for key, blip in pairs(blips) do
         local x, y = toScreen(blip.x, blip.y, w, h, center, scale)
         if isMini and blip.pin then
             x, y = math.Clamp(x, 14, w - 14), math.Clamp(y, 14, h - 14)
@@ -163,7 +181,7 @@ local function drawMap(left, top, w, h, center, scale, isMini)
         if not isMini or x >= 14 and x <= w - 14 and y >= 14 and y <= h - 14 then
             x, y = left + x, top + y
             local iconW, iconH = blip.icon:Width(), blip.icon:Height()
-            draw.RoundedBox(6, x - 14, y - 14, 28, 28, badge)
+            draw.RoundedBox(6, x - 14, y - 14, 28, 28, key == selected and color_white or badge)
             surface.SetDrawColor(255, 255, 255)
             surface.SetMaterial(blip.icon)
             surface.DrawTexturedRect(x - iconW / 2, y - iconH / 2, iconW, iconH)
@@ -197,45 +215,132 @@ local function close()
     local x, y = mini:GetPos()
     miniX:SetFloat(x / (ScrW() - mini:GetWide()))
     miniY:SetFloat(y / (ScrH() - mini:GetTall()))
+    selected, blips.draft = nil, nil
     frame:Remove()
 end
 
-local function askBlip(x, y)
-    if IsValid(dialog) then dialog:Remove() end
-
-    dialog = vgui.Create("DFrame", frame)
-    dialog:SetTitle("Neuer Blip")
-    dialog:SetSize(340, 380)
-    dialog:Center()
-
-    local name = vgui.Create("DTextEntry", dialog)
-    name:Dock(TOP)
-    name:SetPlaceholderText("Name (max. 100 Zeichen)")
-    name:RequestFocus()
-
-    local save = vgui.Create("DButton", dialog)
-    save:Dock(BOTTOM)
-    save:SetText("Speichern")
-
-    local icon = vgui.Create("DIconBrowser", dialog)
-    icon:Dock(FILL)
-    icon:DockMargin(0, 5, 0, 5)
-    icon:SelectIcon("icon16/flag_red.png")
-
-    save.DoClick = function()
-        local text = string.Trim(name:GetValue())
-        if text == "" or #text > 100 then
-            name:RequestFocus()
-            return
-        end
-        net.Start("blipmap_add")
-        net.WriteString(text)
-        net.WriteString(icon:GetSelectedIcon())
-        net.WriteInt(math.Clamp(math.Round(x), -32768, 32767), 16)
-        net.WriteInt(math.Clamp(math.Round(y), -32768, 32767), 16)
-        net.SendToServer()
-        dialog:Remove()
+local function encode(path)
+    if not images[path] then
+        images[path] = util.Base64Encode(file.Read("materials/" .. path, "GAME") or "", true)
     end
+    return images[path]
+end
+
+local function run(func, value)
+    if not IsValid(admin) or not admin.Ready then return end
+    local json = string.gsub(util.TableToJSON(value), "\226\128[\168\169]", " ")
+    admin:QueueJavascript(func .. "(" .. json .. ");")
+end
+
+local function sendList()
+    local list = {}
+    for key, blip in pairs(blips) do
+        local id = tonumber(key)
+        if id then list[#list + 1] = { id = id, name = blip.name, image = encode(blip.path) } end
+    end
+    table.sort(list, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.id < b.id
+    end)
+    run("render", list)
+end
+
+local function selectBlip(key)
+    selected = key
+    if key ~= "draft" then blips.draft = nil end
+    local blip = blips[key]
+    run("edit", blip and { id = tonumber(key) or 0, name = key == "draft" and "" or blip.name, icon = blip.path, image = encode(blip.path) } or {})
+end
+
+local function sendBlip(id, name, icon, x, y)
+    net.Start("blipmap_add")
+    net.WriteUInt(id, 32)
+    net.WriteString(name)
+    net.WriteString(icon)
+    net.WriteInt(math.Clamp(math.Round(x), -32768, 32767), 16)
+    net.WriteInt(math.Clamp(math.Round(y), -32768, 32767), 16)
+    net.SendToServer()
+end
+
+local function removeBlip(id)
+    net.Start("blipmap_remove")
+    net.WriteUInt(id, 32)
+    net.SendToServer()
+end
+
+local function moveTo(center, pos)
+    center.x, center.y = pos.x, pos.y
+end
+
+local function openAdmin(center)
+    if IsValid(admin) then return end
+
+    local actions = {}
+
+    function actions.ready()
+        admin.Ready = true
+        local list = {}
+        for _, name in ipairs(ICONS) do
+            local path = "icon16/" .. name .. ".png"
+            if encode(path) ~= "" then list[#list + 1] = { path = path, image = encode(path) } end
+        end
+        run("setup", list)
+        sendList()
+        selectBlip(selected)
+    end
+
+    function actions.close()
+        selectBlip(nil)
+        admin:Remove()
+        admin = nil
+        frame:RequestFocus()
+    end
+
+    function actions.cancel()
+        selectBlip(nil)
+    end
+
+    function actions.select(data)
+        local key = tostring(math.floor(tonumber(data.id) or 0))
+        if not blips[key] then return end
+        moveTo(center, blips[key])
+        selectBlip(key)
+    end
+
+    function actions.here()
+        local pos = LocalPlayer():GetPos()
+        moveTo(center, pos)
+        frame.Place(pos.x, pos.y)
+    end
+
+    function actions.save(data)
+        local blip = blips[selected]
+        if not blip then return end
+        sendBlip(tonumber(selected) or 0, tostring(data.name), tostring(data.icon), blip.x, blip.y)
+        selectBlip(nil)
+    end
+
+    function actions.remove()
+        local id = tonumber(selected)
+        if id then removeBlip(id) end
+        selectBlip(nil)
+    end
+
+    local function send(action, json)
+        timer.Simple(0, function()
+            if IsValid(admin) and actions[action] then actions[action](util.JSONToTable(json) or {}) end
+        end)
+    end
+
+    admin = vgui.Create("DHTML", frame)
+    admin:SetSize(380, ScrH() - 48)
+    admin:SetPos(ScrW() - 404, 24)
+    admin:AddFunction("bm", "send", send)
+    admin.OnDocumentReady = function(self)
+        self:AddFunction("bm", "send", send)
+    end
+    admin:SetHTML(include("blipmap/html.lua"))
+    admin:RequestFocus()
 end
 
 local function open()
@@ -252,7 +357,7 @@ local function open()
 
     local help = "Ziehen: Verschieben   |   Mausrad: Zoom   |   " .. string.upper(input.GetKeyName(KEY)) .. ": Schließen"
     if LocalPlayer():IsSuperAdmin() then
-        help = help .. "   |   Rechtsklick: Blip setzen / löschen"
+        help = help .. "   |   Rechtsklick: Blip setzen / ändern"
     end
 
     frame = vgui.Create("EditablePanel")
@@ -300,22 +405,56 @@ local function open()
             local id = tonumber(key)
             local blipX, blipY = toScreen(blip.x, blip.y, w, h, center, scale)
             if id and math.Distance(x, y, blipX, blipY) <= 16 then
+                menu:AddOption("Bearbeiten: " .. blip.name, function()
+                    openAdmin(center)
+                    selectBlip(key)
+                end):SetIcon("icon16/pencil.png")
                 menu:AddOption("Löschen: " .. blip.name, function()
-                    net.Start("blipmap_remove")
-                    net.WriteUInt(id, 32)
-                    net.SendToServer()
+                    removeBlip(id)
                 end):SetIcon("icon16/delete.png")
             end
         end
+
         local worldX, worldY = center.x + (x - w / 2) * scale, center.y - (y - h / 2) * scale
+        local id, blip = tonumber(selected), blips[selected]
+        if id and blip then
+            menu:AddOption("Hierher verschieben: " .. blip.name, function()
+                sendBlip(id, blip.name, blip.path, worldX, worldY)
+            end):SetIcon("icon16/arrow_right.png")
+        end
         menu:AddOption("Blip hier setzen", function()
-            askBlip(worldX, worldY)
+            frame.Place(worldX, worldY)
         end):SetIcon("icon16/add.png")
         menu:Open()
     end
 
+    frame.Place = function(x, y)
+        openAdmin(center)
+        if selected == "draft" then
+            blips.draft.x, blips.draft.y = x, y
+            return
+        end
+        blips.draft = { name = "Neuer Blip", path = "icon16/flag_red.png", icon = Material("icon16/flag_red.png"), x = x, y = y }
+        selectBlip("draft")
+    end
+
+    if LocalPlayer():IsSuperAdmin() then
+        local manage = vgui.Create("DButton", frame)
+        manage:SetText("Blips verwalten")
+        manage:SetFont("DermaDefaultBold")
+        manage:SetTextColor(color_white)
+        manage:SetSize(150, 40)
+        manage:SetPos(w - 174, 24)
+        manage.Paint = function(_, width, height)
+            draw.RoundedBox(20, 0, 0, width, height, color_black)
+        end
+        manage.DoClick = function()
+            openAdmin(center)
+        end
+    end
+
     frame.OnKeyCodePressed = function(_, key)
-        if key == KEY and not IsValid(dialog) then close() end
+        if key == KEY and not IsValid(admin) then close() end
     end
 end
 
@@ -324,14 +463,18 @@ net.Receive("blipmap_open", open)
 net.Receive("blipmap_add", function()
     local key = net.ReadString()
     local name = net.ReadString()
-    local icon = Material(net.ReadString())
+    local path = net.ReadString()
     local x = net.ReadInt(16)
     local y = net.ReadInt(16)
-    blips[key] = { name = name, icon = icon, x = x, y = y, pin = net.ReadBool() }
+    blips[key] = { name = name, path = path, icon = Material(path), x = x, y = y, pin = net.ReadBool() }
+    if tonumber(key) then sendList() end
 end)
 
 net.Receive("blipmap_remove", function()
-    blips[net.ReadString()] = nil
+    local key = net.ReadString()
+    blips[key] = nil
+    if key == selected then selectBlip(nil) end
+    if tonumber(key) then sendList() end
 end)
 
 hook.Add("InitPostEntity", "BlipMap", function()
