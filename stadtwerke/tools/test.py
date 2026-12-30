@@ -85,7 +85,7 @@ function entity:WorldSpaceAABB() return self.pos, self.pos end
 function entity:getDoorOwner() return self.owner end
 function entity:EntIndex() return self.index end
 function entity:NetworkVar(_, _, name) self["Set" .. name] = function(s, v) s["nw" .. name] = v end self["Get" .. name] = function(s) return s["nw" .. name] end end
-for _, name in ipairs({ "EmitSound", "PhysicsInit", "SetMoveType", "SetSolid", "SetUseType", "NextThink", "SetHoldType", "SetNextPrimaryFire", "SetNextSecondaryFire" }) do entity[name] = function() end end
+for _, name in ipairs({ "EmitSound", "PhysicsInit", "SetMoveType", "SetSolid", "SetUseType", "NextThink", "SetHoldType", "SetNextPrimaryFire", "SetNextSecondaryFire", "SendWeaponAnim" }) do entity[name] = function() end end
 function entity:GetPhysicsObject() return NULL end
 function entity:Spawn() if self.Initialize then self:Initialize() end end
 
@@ -192,6 +192,10 @@ lua = boot()
 lua.execute(r"""
 local config = Stadtwerke.Config
 for _, kind in pairs(config.Types) do assert(Stadtwerke.Items[kind.tool] and not Stadtwerke.Items[kind.tool].carry) end
+
+-- Griff: die längste Achse bestimmt die Drehung
+local function grip(x, y, z) local length, ang = Stadtwerke.Grip(Vector(x, y, z)) return length .. " " .. ang.x .. " " .. ang.z end
+assert(grip(9, 2, 3) == "9 90 0" and grip(2, 9, 3) == "9 180 90" and grip(2, 3, 9) == "9 180 0" and grip(5, 5, 5) == "5 90 0")
 
 local boss, a, b = worker(true), worker(), worker()
 local objects = function() return ents.FindByClass("stadtwerke_objekt") end

@@ -82,6 +82,13 @@ function Stadtwerke.Trunk(ply, ent)
     if back > -MARGIN and back < REACH then return ent end
 end
 
+-- Längste Achse des Modells liegt im Griff, das obere Ende zeigt aus der Faust. So passt auch jedes ausgetauschte Modell
+function Stadtwerke.Grip(size)
+    if size.x >= size.y and size.x >= size.z then return size.x, Angle(90, 0, 0) end
+    if size.y >= size.z then return size.y, Angle(180, 0, 90) end
+    return size.z, Angle(180, 0, 0)
+end
+
 function Stadtwerke.Place(ent, pos, yaw)
     local mins, maxs = ent:GetModelBounds()
     ent:SetAngles(Angle(0, maxs.x - mins.x > maxs.y - mins.y and yaw + 90 or yaw, 0))

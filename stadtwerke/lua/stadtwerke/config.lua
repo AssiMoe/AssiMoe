@@ -33,6 +33,9 @@ Rechtsklick mit dem Werkzeug zeigt die Aufträge.]],
         wasser = { name = "Wasserleitung", tool = "rohrzange", time = 10, pay = 300, effect = "water" }
     },
 
+    -- Workshop-IDs, die Spieler beim Verbinden laden, zum Beispiel { "922443220" }
+    Workshop = {},
+
     -- carry macht aus einem Teil eine Absperrung: so viele trägt man auf einmal
     Items = {
         { id = "zange", name = "Isolierzange", model = "models/props_c17/tools_pliers01a.mdl", stock = 1 },

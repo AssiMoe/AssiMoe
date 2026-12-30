@@ -1,5 +1,7 @@
 local config = Stadtwerke.Config
 local METER = 0.01905
+local GRIP = Vector(3, -1.5, -2)
+local TOOL_LENGTH = 14
 
 local orange, ink, muted = Color(242, 106, 15), Color(23, 25, 26, 240), Color(200, 204, 206)
 
@@ -20,11 +22,8 @@ local function model(id)
     return prop
 end
 
-function Stadtwerke.DrawHeld(id, pos, ang, size)
-    if not Stadtwerke.Items[id] then return end
-    local ent = model(id)
+local function drawModel(ent, pos, ang, scale)
     local mins, maxs = ent:GetModelBounds()
-    local scale = size * 2 / (maxs - mins):Length()
     local center = (mins + maxs) * 0.5 * scale
     center:Rotate(ang)
     ent:SetModelScale(scale)
@@ -32,6 +31,45 @@ function Stadtwerke.DrawHeld(id, pos, ang, size)
     ent:SetAngles(ang)
     ent:SetupBones()
     ent:DrawModel()
+end
+
+local function handMatrix(holder, side)
+    local bone = holder:LookupBone("ValveBiped.Bip01_" .. side .. "_Hand")
+    return bone and holder:GetBoneMatrix(bone)
+end
+
+function Stadtwerke.DrawInHand(id, holder, yaw)
+    local hand = handMatrix(holder, "R")
+    if not hand then return end
+    local ent = model(id)
+    local mins, maxs = ent:GetModelBounds()
+    local length, grip = Stadtwerke.Grip(maxs - mins)
+    grip.y = yaw
+    local pos, ang = LocalToWorld(GRIP, grip, hand:GetTranslation(), hand:GetAngles())
+    drawModel(ent, pos, ang, TOOL_LENGTH / length)
+end
+
+local function drawStack(id, count, pos, ang, length)
+    local ent = model(id)
+    local mins, maxs = ent:GetModelBounds()
+    local size = maxs - mins
+    local scale = math.min(1, length / Stadtwerke.Grip(size))
+    if size.x > size.y then ang:RotateAroundAxis(ang:Up(), 90) end
+    for i = 0, count - 1 do
+        drawModel(ent, pos + ang:Up() * size.z * scale * 0.15 * i, ang, scale)
+    end
+end
+
+function Stadtwerke.DrawCarriedView(id, count)
+    local ang = EyeAngles()
+    drawStack(id, count, EyePos() + ang:Forward() * 30 + ang:Right() * 5 - ang:Up() * 13, ang, 16)
+end
+
+function Stadtwerke.DrawCarried(id, count, ply)
+    local right, left = handMatrix(ply, "R"), handMatrix(ply, "L")
+    if not right or not left then return end
+    local ang = Angle(0, ply:EyeAngles().y, 0)
+    drawStack(id, count, (right:GetTranslation() + left:GetTranslation()) * 0.5 + ang:Forward() * 4, ang, 40)
 end
 
 hook.Add("PostDrawTranslucentRenderables", "Stadtwerke", function(depth, skybox)

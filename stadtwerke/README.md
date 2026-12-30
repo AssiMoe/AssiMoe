@@ -32,6 +32,14 @@ Die Anlagen werden pro Map gespeichert. Bewegliche und dynamische Props der Map 
 
 Job, Modelle, Dienstwagen und Startwerte stehen in `lua/stadtwerke/config.lua`.
 
+## Andere Props verwenden
+
+1. Prop-Paket im [Steam Workshop](https://steamcommunity.com/app/4000/workshop/) abonnieren und in die Server-Kollektion aufnehmen.
+2. Die Workshop-ID in der `config.lua` bei `Workshop` eintragen, sonst sehen Spieler nur ERROR.
+3. Im Spawnmenü das Prop rechts anklicken, den Pfad kopieren und bei `Items` als `model` eintragen.
+
+Größe und Haltung in der Hand passen sich dem Modell an.
+
 ## Symbole
 
 [Material Design Icons](https://github.com/Templarian/MaterialDesign) von Pictogrammers, Apache License 2.0.

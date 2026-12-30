@@ -1,6 +1,10 @@
 local config = Stadtwerke.Config
 local WEAPON = "weapon_stadtwerke"
 
+for _, id in ipairs(config.Workshop) do
+    resource.AddWorkshop(id)
+end
+
 util.AddNetworkString("stadtwerke_trunk")
 util.AddNetworkString("stadtwerke_action")
 util.AddNetworkString("stadtwerke_admin")

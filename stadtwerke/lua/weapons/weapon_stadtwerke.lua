@@ -5,7 +5,9 @@ SWEP.Instructions = "Linksklick: reparieren oder aufstellen. Rechtsklick: Auftr�
 SWEP.Slot = 1
 SWEP.SlotPos = 5
 SWEP.DrawAmmo = false
-SWEP.ViewModel = "models/weapons/v_pistol.mdl"
+SWEP.ViewModel = "models/weapons/c_crowbar.mdl"
+SWEP.ViewModelFOV = 55
+SWEP.UseHands = true
 SWEP.WorldModel = "models/props_c17/tools_wrench01a.mdl"
 SWEP.Primary.ClipSize = -1
 SWEP.Primary.DefaultClip = -1
@@ -25,7 +27,15 @@ function SWEP:SetupDataTables()
 end
 
 function SWEP:Initialize()
-    self:SetHoldType("slam")
+    self:UpdateHold()
+end
+
+function SWEP:UpdateHold()
+    local item = Stadtwerke.Items[self:GetItem()]
+    local hold = not item and "normal" or item.carry and "slam" or "melee"
+    if hold == self.Hold then return end
+    self.Hold = hold
+    self:SetHoldType(hold)
 end
 
 function SWEP:Target()
@@ -68,6 +78,7 @@ function SWEP:PrimaryAttack()
         DarkRP.notify(owner, 1, 4, "Dafür brauchst du: " .. Stadtwerke.Items[tool].name)
     else
         owner:SetAnimation(PLAYER_ATTACK1)
+        self:SendWeaponAnim(ACT_VM_HITCENTER)
     end
 end
 
@@ -100,6 +111,7 @@ if SERVER then
     end
 
     function SWEP:Think()
+        self:UpdateHold()
         local owner = self:GetOwner()
         local target = Stadtwerke.IsWorker(owner) and owner:KeyDown(IN_ATTACK) and self:Target()
         local kind = target and Stadtwerke.Config.Types[target:GetKind()]
@@ -123,20 +135,37 @@ if SERVER then
     return
 end
 
-function SWEP:PreDrawViewModel()
-    local ang = EyeAngles()
-    local pos = EyePos() + ang:Forward() * 26 + ang:Right() * 12 - ang:Up() * 9
-    Stadtwerke.DrawHeld(self:GetItem(), pos, ang, 7)
-    return true
+function SWEP:Think()
+    self:UpdateHold()
+end
+
+function SWEP:PreDrawViewModel(vm)
+    local item = Stadtwerke.Items[self:GetItem()]
+    if not item then return true end
+    if item.carry then
+        Stadtwerke.DrawCarriedView(item.id, self:GetCount())
+        return true
+    end
+    -- Nur das Brecheisen verschwindet, die Hände bleiben sichtbar
+    vm:SetMaterial("engine/occlusionproxy")
+end
+
+function SWEP:PostDrawViewModel(vm)
+    vm:SetMaterial("")
+    local item = Stadtwerke.Items[self:GetItem()]
+    if item and not item.carry then Stadtwerke.DrawInHand(item.id, vm, 0) end
 end
 
 function SWEP:DrawWorldModel()
     local owner = self:GetOwner()
     if not IsValid(owner) then return self:DrawModel() end
-    local bone = owner:LookupBone("ValveBiped.Bip01_R_Hand")
-    local matrix = bone and owner:GetBoneMatrix(bone)
-    if matrix then
-        Stadtwerke.DrawHeld(self:GetItem(), matrix:GetTranslation() + matrix:GetAngles():Forward() * 4, matrix:GetAngles(), 9)
+    self:UpdateHold()
+    local item = Stadtwerke.Items[self:GetItem()]
+    if not item then return end
+    if item.carry then
+        Stadtwerke.DrawCarried(item.id, self:GetCount(), owner)
+    else
+        Stadtwerke.DrawInHand(item.id, owner, 90)
     end
 end
 
