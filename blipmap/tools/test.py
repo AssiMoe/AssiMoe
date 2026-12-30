@@ -37,7 +37,10 @@ function ScrW() return 1920 end
 function ScrH() return 1080 end
 function Material(path) return { path = path, Width = function() return 16 end, Height = function() return 16 end } end
 util = { AddNetworkString = noop }
-game = { GetMap = function() return "gm_o'test" end }
+game = {
+    GetMap = function() return "gm_o'test" end,
+    GetWorld = function() return { GetModelBounds = function() return Vector(-6000, -3000, -800), Vector(10000, 5000, 1200) end } end
+}
 sql = {
     Query = function(text) return dbquery(text) end,
     QueryValue = function(text) for _, v in pairs(dbquery(text)[1]) do return v end end,
@@ -45,13 +48,23 @@ sql = {
     SQLStr = function(text) return "'" .. text:gsub("'", "''") .. "'" end
 }
 hook = { Add = function(name, _, callback) hooks[name] = callback end }
-render = { RenderView = function(data) view = data end }
-surface = stub({ DrawPoly = function(points) poly = points end })
-draw = stub({ SimpleTextOutlined = function(text, _, x, y) drawn[text] = { x = x, y = y - 17 } end })
+render = stub({ RenderView = function(data) view, shots = data, shots + 1 hidden = hooks.PrePlayerDraw() end })
+shots, convars, badges, uv = 0, {}, {}, nil
+bit = require("bit")
+function GetRenderTargetEx() return { GetName = noop } end
+function CreateMaterial() end
+function CreateClientConVar(name, default)
+    convars[name] = convars[name] or tonumber(default)
+    return { GetFloat = function() return convars[name] end, SetFloat = function(_, value) convars[name] = value end }
+end
+surface = stub({ DrawPoly = function(points) poly = points end, DrawTexturedRectUV = function(...) uv = { ... } end })
+draw = stub({ RoundedBox = function(radius, x, y) badges[radius] = { x = x + 14, y = y + 14 } end, SimpleTextOutlined = function(text, _, x, y) drawn[text] = { x = x, y = y - 17 } end })
 mouseDown = false
 input = { GetKeyName = function() return "m" end, IsMouseDown = function() return mouseDown end }
 vgui = { Create = function(class)
-    local panel = { Remove = function(self) self.removed = true end, CursorPos = function() return cursorX, cursorY end,
+    local panel = { Remove = function(self) self.removed = true end, SetPos = function(self, x, y) self.px, self.py = x, y end,
+        GetPos = function(self) return self.px, self.py end, SetSize = function(self, w, h) self.w, self.h = w, h end,
+        GetWide = function(self) return self.w end, GetTall = function(self) return self.h end, CursorPos = function() return cursorX, cursorY end,
         GetValue = function() return typed end, GetSelectedIcon = function() return "icon16/flag_red.png" end }
     created[class] = stub(panel)
     return created[class]
@@ -123,9 +136,23 @@ assert near(g.drawn["Bank's 100% ✓"], 1200, 300)
 row = db.execute("SELECT * FROM blipmap").fetchone()
 assert (row["map"], row["x"], row["y"]) == ("gm_o'test", 1000 + 240 * 8, -500 + 240 * 8)
 
-ortho = g.view.ortho
-assert (g.view.origin.x, g.view.origin.y) == (1000, -500)
-assert (ortho.left, ortho.right, ortho.top, ortho.bottom) == (-7680, 7680, -4320, 4320)
+assert g.shots == 0
+g.hooks.PostRender()
+g.hooks.PostRender()
+assert g.shots == 1 and g.hidden is True and g.hooks.PrePlayerDraw() is None
+view, ortho = g.view, g.view.ortho
+assert (view.origin.x, view.origin.y) == (2000, 1000) and ortho.right - ortho.left == 16000 * 1.05
+
+
+def on_image(world_x, world_y):
+    left, top, w, h, u0, v0, u1, v1 = (g.uv[i] for i in range(1, 9))
+    u = (world_x - view.origin.x - ortho.left) / (ortho.right - ortho.left)
+    v = (ortho.bottom - (world_y - view.origin.y)) / (ortho.bottom - ortho.top)
+    return left + (u - u0) / (u1 - u0) * w, top + (v - v0) / (v1 - v0) * h
+
+
+g.paint()
+assert near(g.drawn["Bank's 100% ✓"], *on_image(row["x"], row["y"]))
 
 for yaw, (dx, dy) in {0: (1, 0), 90: (0, -1), 180: (-1, 0), 270: (0, 1)}.items():
     g.aimYaw = yaw
@@ -144,6 +171,9 @@ panel.OnMouseWheeled(None, 3)
 g.place("Zoom", 100, 900)
 g.paint()
 assert near(g.drawn["Zoom"], 100, 900)
+
+g.paint()
+assert near(g.drawn["Bank's 100% ✓"], *on_image(row["x"], row["y"]))
 
 g.place("  ", 10, 10)
 g.place("x" * 101, 10, 10)
@@ -192,4 +222,17 @@ g.hooks.PlayerButtonDown(g.me, 23)
 panel = g.created.EditablePanel
 g.hooks.PlayerButtonDown(g.me, 23)
 assert removed(panel)
+
+size = 238
+lua.execute("net.Start('blipmap_remove') net.WriteUInt(..., 32) net.SendToServer()", db.execute("SELECT id FROM blipmap WHERE name = 'Zu'").fetchone()[0])
+g.hooks.PostRender()
+g.hooks.HUDPaint()
+assert near(g.badges[14], 17 + size / 2, 17 + size / 2) and near(g.badges[14], *on_image(1000, -500))
+assert near(g.badges[6], 17 + size - 14, 17 + 14)
+g.hooks.PlayerButtonDown(g.me, 23)
+g.created.DFrame.SetPos(g.created.DFrame, 1682, 421)
+g.hooks.PlayerButtonDown(g.me, 23)
+g.load_realm("cl")
+g.hooks.HUDPaint()
+assert near(g.badges[14], 1682 + size / 2, 421 + size / 2)
 print("OK")

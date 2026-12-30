@@ -74,9 +74,99 @@ if SERVER then
     return
 end
 
+local IMAGE_SIZE = 4096
+local MINI_SCALE = 10
+
+local miniX = CreateClientConVar("blipmap_x", "0.01", true, false, "", 0, 1)
+local miniY = CreateClientConVar("blipmap_y", "0.02", true, false, "", 0, 1)
+local texture = GetRenderTargetEx("blipmap_image", IMAGE_SIZE, IMAGE_SIZE, RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_SEPARATE, bit.bor(4, 8), 0, IMAGE_FORMAT_BGRA8888)
+local image = CreateMaterial("blipmap_image", "UnlitGeneric", { ["$basetexture"] = texture:GetName() })
 local badge = Color(20, 22, 26, 230)
 local blips = {}
-local frame, dialog, rendering
+local frame, mini, dialog, area, refresh, rendering
+
+local function takeImage()
+    local mins, maxs = game.GetWorld():GetModelBounds()
+    local size = math.max(maxs.x - mins.x, maxs.y - mins.y) * 1.05
+    area = { x = (mins.x + maxs.x) / 2, y = (mins.y + maxs.y) / 2, size = size }
+
+    render.PushRenderTarget(texture)
+    render.Clear(20, 22, 26, 255, true, true)
+    rendering = true
+    render.RenderView({
+        origin = Vector(area.x, area.y, maxs.z + 2),
+        angles = Angle(90, 90, 0),
+        x = 0,
+        y = 0,
+        w = IMAGE_SIZE,
+        h = IMAGE_SIZE,
+        znear = 1,
+        zfar = maxs.z - mins.z + 4,
+        drawviewmodel = false,
+        ortho = { left = -size / 2, right = size / 2, top = -size / 2, bottom = size / 2 }
+    })
+    rendering = false
+    render.PopRenderTarget()
+end
+
+local function toScreen(x, y, w, h, center, scale)
+    return w / 2 + (x - center.x) / scale, h / 2 - (y - center.y) / scale
+end
+
+local function drawMap(left, top, w, h, center, scale, isMini)
+    surface.SetDrawColor(20, 22, 26)
+    surface.DrawRect(left, top, w, h)
+
+    if area then
+        local u = (center.x - area.x - w / 2 * scale) / area.size + 0.5
+        local v = (area.y - center.y - h / 2 * scale) / area.size + 0.5
+        surface.SetDrawColor(255, 255, 255)
+        surface.SetMaterial(image)
+        surface.DrawTexturedRectUV(left, top, w, h, u, v, u + w * scale / area.size, v + h * scale / area.size)
+    end
+
+    for _, blip in pairs(blips) do
+        local x, y = toScreen(blip.x, blip.y, w, h, center, scale)
+        if isMini then
+            x, y = math.Clamp(x, 14, w - 14), math.Clamp(y, 14, h - 14)
+        end
+        x, y = left + x, top + y
+        local iconW, iconH = blip.icon:Width(), blip.icon:Height()
+        draw.RoundedBox(6, x - 14, y - 14, 28, 28, badge)
+        surface.SetDrawColor(255, 255, 255)
+        surface.SetMaterial(blip.icon)
+        surface.DrawTexturedRect(x - iconW / 2, y - iconH / 2, iconW, iconH)
+        if not isMini then
+            draw.SimpleTextOutlined(blip.name, "DermaDefaultBold", x, y + 17, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, color_black)
+        end
+    end
+
+    local pos = LocalPlayer():GetPos()
+    local yaw = math.rad(LocalPlayer():GetAimVector():Angle().y)
+    local x, y = toScreen(pos.x, pos.y, w, h, center, scale)
+    x, y = left + x, top + y
+    local dx, dy = math.cos(yaw), -math.sin(yaw)
+    draw.RoundedBox(14, x - 14, y - 14, 28, 28, badge)
+    draw.NoTexture()
+    surface.SetDrawColor(255, 205, 40)
+    surface.DrawPoly({
+        { x = x + dx * 11, y = y + dy * 11 },
+        { x = x - dx * 7 - dy * 7, y = y - dy * 7 + dx * 7 },
+        { x = x - dx * 7 + dy * 7, y = y - dy * 7 - dx * 7 }
+    })
+end
+
+local function miniBounds()
+    local size = math.Round(ScrH() * 0.22)
+    return math.Round(miniX:GetFloat() * (ScrW() - size)), math.Round(miniY:GetFloat() * (ScrH() - size)), size
+end
+
+local function close()
+    local x, y = mini:GetPos()
+    miniX:SetFloat(x / (ScrW() - mini:GetWide()))
+    miniY:SetFloat(y / (ScrH() - mini:GetTall()))
+    frame:Remove()
+end
 
 local function askBlip(x, y)
     if IsValid(dialog) then dialog:Remove() end
@@ -118,10 +208,11 @@ end
 
 local function open()
     if IsValid(frame) then
-        frame:Remove()
+        close()
         return
     end
 
+    refresh = true
     local w, h = ScrW(), ScrH()
     local center = LocalPlayer():GetPos()
     local scale = 8
@@ -132,63 +223,28 @@ local function open()
         help = help .. "   |   Rechtsklick: Blip setzen / löschen"
     end
 
-    local function toScreen(x, y)
-        return w / 2 + (x - center.x) / scale, h / 2 - (y - center.y) / scale
-    end
-
     frame = vgui.Create("EditablePanel")
     frame:SetSize(w, h)
     frame:SetCursor("sizeall")
     frame:MakePopup()
 
     frame.Paint = function()
-        surface.SetDrawColor(20, 22, 26)
-        surface.DrawRect(0, 0, w, h)
-
-        rendering = true
-        render.RenderView({
-            origin = Vector(center.x, center.y, 16384),
-            angles = Angle(90, 90, 0),
-            x = 0,
-            y = 0,
-            w = w,
-            h = h,
-            znear = 1,
-            zfar = 32768,
-            drawviewmodel = false,
-            ortho = {
-                left = -w / 2 * scale,
-                right = w / 2 * scale,
-                top = -h / 2 * scale,
-                bottom = h / 2 * scale
-            }
-        })
-        rendering = false
-
-        for _, blip in pairs(blips) do
-            local x, y = toScreen(blip.x, blip.y)
-            local iconW, iconH = blip.icon:Width(), blip.icon:Height()
-            draw.RoundedBox(6, x - 14, y - 14, 28, 28, badge)
-            surface.SetDrawColor(255, 255, 255)
-            surface.SetMaterial(blip.icon)
-            surface.DrawTexturedRect(x - iconW / 2, y - iconH / 2, iconW, iconH)
-            draw.SimpleTextOutlined(blip.name, "DermaDefaultBold", x, y + 17, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, color_black)
-        end
-
-        local pos = LocalPlayer():GetPos()
-        local yaw = math.rad(LocalPlayer():GetAimVector():Angle().y)
-        local x, y = toScreen(pos.x, pos.y)
-        local dx, dy = math.cos(yaw), -math.sin(yaw)
-        draw.RoundedBox(14, x - 14, y - 14, 28, 28, badge)
-        draw.NoTexture()
-        surface.SetDrawColor(255, 205, 40)
-        surface.DrawPoly({
-            { x = x + dx * 11, y = y + dy * 11 },
-            { x = x - dx * 7 - dy * 7, y = y - dy * 7 + dx * 7 },
-            { x = x - dx * 7 + dy * 7, y = y - dy * 7 - dx * 7 }
-        })
-
+        drawMap(0, 0, w, h, center, scale)
         draw.SimpleTextOutlined(help, "DermaDefaultBold", w / 2, h - 16, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, 1, color_black)
+    end
+
+    local left, top, size = miniBounds()
+    mini = vgui.Create("DFrame", frame)
+    mini:SetTitle("Minimap: hier ziehen")
+    mini:ShowCloseButton(false)
+    mini:SetScreenLock(true)
+    mini:SetSize(size, size)
+    mini:SetPos(left, top)
+    mini.Paint = function()
+        drawMap(0, 0, size, size, LocalPlayer():GetPos(), MINI_SCALE, true)
+        surface.SetDrawColor(20, 22, 26, 230)
+        surface.DrawRect(0, 0, size, 24)
+        surface.DrawOutlinedRect(0, 0, size, size, 2)
     end
 
     frame.OnCursorMoved = function(_, x, y)
@@ -200,7 +256,7 @@ local function open()
     end
 
     frame.OnMouseWheeled = function(_, delta)
-        scale = math.Clamp(scale * 0.8 ^ delta, 0.5, 40)
+        scale = math.Clamp(scale * 0.8 ^ delta, 1, 40)
     end
 
     frame.OnMousePressed = function(_, button)
@@ -209,7 +265,7 @@ local function open()
         local x, y = frame:CursorPos()
         local menu = DermaMenu(false, frame)
         for id, blip in pairs(blips) do
-            local blipX, blipY = toScreen(blip.x, blip.y)
+            local blipX, blipY = toScreen(blip.x, blip.y, w, h, center, scale)
             if math.Distance(x, y, blipX, blipY) <= 16 then
                 menu:AddOption("Löschen: " .. blip.name, function()
                     net.Start("blipmap_remove")
@@ -226,7 +282,7 @@ local function open()
     end
 
     frame.OnKeyCodePressed = function(_, key)
-        if key == KEY and not IsValid(dialog) then frame:Remove() end
+        if key == KEY and not IsValid(dialog) then close() end
     end
 end
 
@@ -246,8 +302,31 @@ net.Receive("blipmap_remove", function()
 end)
 
 hook.Add("InitPostEntity", "BlipMap", function()
+    refresh = true
     net.Start("blipmap_ready")
     net.SendToServer()
+end)
+
+hook.Add("OnScreenSizeChanged", "BlipMap", function()
+    refresh = true
+end)
+
+hook.Add("PostRender", "BlipMap", function()
+    if not refresh then return end
+    refresh = false
+    takeImage()
+end)
+
+hook.Add("HUDPaint", "BlipMap", function()
+    if IsValid(frame) then return end
+    local left, top, size = miniBounds()
+    drawMap(left, top, size, size, LocalPlayer():GetPos(), MINI_SCALE, true)
+    surface.SetDrawColor(20, 22, 26, 230)
+    surface.DrawOutlinedRect(left, top, size, size, 2)
+end)
+
+hook.Add("PrePlayerDraw", "BlipMap", function()
+    if rendering then return true end
 end)
 
 hook.Add("SetupWorldFog", "BlipMap", function()
@@ -262,7 +341,7 @@ end)
 
 hook.Add("OnPauseMenuShow", "BlipMap", function()
     if IsValid(frame) then
-        frame:Remove()
+        close()
         return false
     end
 end)
