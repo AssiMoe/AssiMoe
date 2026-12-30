@@ -83,9 +83,12 @@ if CLIENT then
         if depth or skybox then return end
 
         local ply = LocalPlayer()
-        local wep = ply:GetActiveWeapon()
-        local holding = IsValid(wep) and wep:GetClass() == "gmod_tool" and wep:GetMode() == "hl2_traffic"
-        if not holding and not ply:GetNWBool("hl2_traffic_rec") then return end
+        if ply:InVehicle() then
+            if not ply:GetNWBool("hl2_traffic_rec") then return end
+        else
+            local wep = ply:GetActiveWeapon()
+            if not IsValid(wep) or wep:GetClass() ~= "gmod_tool" or wep:GetMode() ~= "hl2_traffic" then return end
+        end
 
         local eye = EyePos()
         local last = ply:GetNWInt("hl2_traffic_last")

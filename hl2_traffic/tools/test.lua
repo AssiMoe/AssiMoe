@@ -9,6 +9,7 @@ local function Vec(x, y, z) return setmetatable({ x = x, y = y, z = z }, V) end
 V.__add = function(a, b) return Vec(a.x + b.x, a.y + b.y, a.z + b.z) end
 V.__sub = function(a, b) return Vec(a.x - b.x, a.y - b.y, a.z - b.z) end
 V.__mul = function(a, n) return Vec(a.x * n, a.y * n, a.z * n) end
+V.__div = function(a, n) return a * (1 / n) end
 function V:Cross(b) return Vec(self.y * b.z - self.z * b.y, self.z * b.x - self.x * b.z, self.x * b.y - self.y * b.x) end
 function V:WithinAABox(a, b) return self.x >= a.x and self.x <= b.x and self.y >= a.y and self.y <= b.y and self.z >= a.z and self.z <= b.z end
 function V:Dot(b) return self.x * b.x + self.y * b.y + self.z * b.z end
@@ -86,6 +87,9 @@ function E:GetModel() return self.model end
 function E:SetNWInt(k, v) self.nw[k] = v end
 function E:GetNWInt(k) return self.nw[k] or 0 end
 E.SetNWBool = E.SetNWInt
+function E:GetNWBool(k) return self.nw[k] == true end
+function E:InVehicle() return self.veh ~= nil end
+function E:GetActiveWeapon() return self.weapon end
 function E:ChatPrint(t) self.chat[#self.chat + 1] = t end
 function E:GetDriver() return self.driver end
 function E:SetSkin(n) self.skin = n end
@@ -147,7 +151,9 @@ local function Realm(client)
     env.MOUSE_LEFT, env.MOUSE_RIGHT = 107, 108
     env.GetRenderTarget = function(name, w, h) return { GetName = function() return name end, Width = function() return w end, Height = function() return h end } end
     env.CreateMaterial = function() end
-    env.render = { PushRenderTarget = function() end, PopRenderTarget = function() end, Clear = function() end, RenderView = function(v) env.shot = v end }
+    env.render = { PushRenderTarget = function() end, PopRenderTarget = function() end, Clear = function() end, RenderView = function(v) env.shot = v end,
+        SetColorMaterial = function() end, DrawBeam = function() end, DrawSphere = function() env.spheres = env.spheres + 1 end }
+    env.EyePos = function() return admin.pos end
     env.draw = { NoTexture = function() end, SimpleTextOutlined = function() end, SimpleText = function(t) env.texts[t] = true end, WordBox = function() end, RoundedBox = function() end }
     env.derma = { DefineSkin = function() end }
     env.surface = {
@@ -336,6 +342,16 @@ for _, p in ipairs(corners) do assert(tool:LeftClick({ HitPos = p })) end
 assert(tool:LeftClick({ HitPos = Vec(20, 0, 0) }))
 assert(Count(T.Nodes) == 4 and T.Nodes[4].next[1] == 1 and ply:GetNWInt("hl2_traffic_last") == 0)
 Synced(T)
+
+local function Visible(weapon, recorded, veh)
+    ply.weapon = weapon and { valid = true, GetClass = function() return weapon end, GetMode = function() return "hl2_traffic" end }
+    ply.nw.hl2_traffic_rec, ply.veh, world.cl.spheres = recorded, veh, 0
+    world.cl.hooks.PostDrawTranslucentRenderables()
+    ply.weapon, ply.nw.hl2_traffic_rec, ply.veh = nil, nil, nil
+    return world.cl.spheres > 0
+end
+assert(Visible("gmod_tool") and Visible("gmod_tool", true) and Visible("gmod_tool", true, {}), "routes must show with the tool and while recording in a car")
+assert(not Visible() and not Visible("weapon_physgun", true) and not Visible("gmod_tool", false, {}), "routes must stay hidden without the tool")
 
 ply.admin = false
 assert(not tool:LeftClick({ HitPos = Vec(9, 900, 0) }) and not tool:Reload({ HitPos = corners[1] }))
