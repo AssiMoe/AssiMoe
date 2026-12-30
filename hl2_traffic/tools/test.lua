@@ -889,6 +889,7 @@ assert(car.valid and car.v > 100)
 
 local function Photon(mode) return function() return { valid = true, GetChannelMode = function(_, channel) return channel == "Emergency.Warning" and mode or "OFF" end } end end
 local function Is(value) return function() return value end end
+local function Broken() error("attempt to call field 'is_ELSLightsOn' (a nil value)") end
 for _, case in ipairs({
     { { GetEMSEnabled = Is(true) }, { GetEMSEnabled = Is(false) } },
     { { GetSirenMode = Is(0) }, { GetSirenMode = Is(-1) } },
@@ -897,6 +898,7 @@ for _, case in ipairs({
     { { VC_getELSLightsOn = Is(true) }, { VC_getELSLightsOn = Is(false) } },
     { { VC_getELSSoundOn = Is(true) }, { VC_getELSSoundOn = Is(false) } },
     { { VC_getELSLightsOn = Is(false), GetPhotonController = Photon("MODE3") }, { GetPhotonController = Photon("OFF") } },
+    { { VC_getELSLightsOn = Broken, VC_getELSSoundOn = Broken, GetPhotonController = Photon("MODE1") }, { VC_getELSLightsOn = Broken, VC_getELSSoundOn = Broken, GetPhotonController = Photon("OFF") } },
     { { IsEMV = Is(true), ELS_Siren = Is(false), ELS_Lights = Is(true) }, { IsEMV = Is(false), ELS_Siren = Is(true) } }
 }) do assert(T.Siren(case[1]) and not T.Siren(case[2])) end
 local seat = Entity("car", Vec(1500, 1500, 0))

@@ -317,13 +317,18 @@ local function IsCar(ent)
     return IsValid(ent) and (ent:IsVehicle() or ent.LVS == true) and not IsValid(ent:GetParent())
 end
 
+local function VCModSays(car, name)
+    if not car[name] then return false end
+    local ok, on = pcall(car[name], car)
+    return ok and on
+end
+
 function T.Siren(car)
     if car.GetEMSEnabled then return car:GetEMSEnabled() end
     if car.GetSirenMode then return car:GetSirenMode() >= 0 end
     if car.GetSirenState then return car:GetSirenState() > 0 end
     if car.SirenIsOn then return true end
-    if car.VC_getELSLightsOn and car:VC_getELSLightsOn() then return true end
-    if car.VC_getELSSoundOn and car:VC_getELSSoundOn() then return true end
+    if VCModSays(car, "VC_getELSLightsOn") or VCModSays(car, "VC_getELSSoundOn") then return true end
     if car.IsEMV and car:IsEMV() and (car:ELS_Siren() or car:ELS_Lights()) then return true end
 
     local photon = car.GetPhotonController and car:GetPhotonController()
