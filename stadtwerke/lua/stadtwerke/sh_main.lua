@@ -1,6 +1,7 @@
 local config = Stadtwerke.Config
 local REACH = 90
 local MARGIN = 20
+local SIMFPHYS = "gmod_sent_vehicle_fphysics_base"
 
 Stadtwerke.Items = {}
 for _, item in ipairs(config.Items) do
@@ -9,6 +10,9 @@ end
 
 Stadtwerke.Convertible = { prop_physics = true, prop_physics_multiplayer = true, prop_dynamic = true, prop_dynamic_override = true }
 
+-- jobs: Job-Command = true, cars: Modell = Name. Ohne Fahrzeuge zählt jedes Fahrzeug eines Stadtwerkers
+Stadtwerke.Lists = { jobs = { [config.Job.command] = true }, cars = {} }
+
 Stadtwerke.Settings = {}
 local settings = {}
 local function setting(id, name, target, field, min, max)
@@ -16,15 +20,17 @@ local function setting(id, name, target, field, min, max)
     table.insert(Stadtwerke.Settings, settings[id])
 end
 
-setting("interval", "Neue Störung alle (Sekunden)", config, "BreakInterval", 10, 3600)
+setting("interval", "Störung alle (Sekunden)", config, "BreakInterval", 10, 3600)
 setting("broken", "Störungen gleichzeitig", config, "MaxBroken", 1, 50)
-setting("claim", "Auftrag reserviert für (Sekunden)", config, "ClaimTime", 30, 3600)
+setting("claim", "Reserviert für (Sekunden)", config, "ClaimTime", 30, 3600)
+setting("job.salary", "Job: Gehalt", config.Job, "salary", 0, 100000)
+setting("job.max", "Job: Plätze (0 = offen)", config.Job, "max", 0, 128)
 for id, kind in SortedPairs(config.Types) do
     setting(id .. ".pay", kind.name .. ": Lohn", kind, "pay", 0, 100000)
-    setting(id .. ".time", kind.name .. ": Dauer (Sekunden)", kind, "time", 1, 120)
+    setting(id .. ".time", kind.name .. ": Sekunden", kind, "time", 1, 120)
 end
 for _, item in ipairs(config.Items) do
-    setting(item.id .. ".stock", item.name .. ": Stück im Kofferraum", item, "stock", item.carry and 0 or 1, 50)
+    setting(item.id .. ".stock", item.name .. ": Stück", item, "stock", item.carry and 0 or 1, 50)
 end
 
 function Stadtwerke.Apply(values)
@@ -43,13 +49,16 @@ end
 hook.Add("loadCustomDarkRPItems", "Stadtwerke", function()
     TEAM_STADTWERKE = DarkRP.createJob(config.Job.name, config.Job)
     if config.Vehicle then
-        config.Vehicle.allowed = { TEAM_STADTWERKE }
+        config.Vehicle.customCheck = Stadtwerke.IsWorker
+        config.Vehicle.CustomCheckFailMsg = "Den Dienstwagen gibt es nur für die Stadtwerke."
         DarkRP.createVehicle(config.Vehicle)
     end
 end)
 
 function Stadtwerke.IsWorker(ply)
-    return IsValid(ply) and ply:IsPlayer() and TEAM_STADTWERKE ~= nil and ply:Team() == TEAM_STADTWERKE
+    if not RPExtraTeams or not IsValid(ply) or not ply:IsPlayer() then return false end
+    local job = RPExtraTeams[ply:Team()]
+    return job ~= nil and Stadtwerke.Lists.jobs[job.command] == true
 end
 
 local function owner(car)
@@ -59,18 +68,25 @@ local function owner(car)
     return isentity(ply) and ply or nil
 end
 
-function Stadtwerke.Trunk(ply, ent)
-    if not Stadtwerke.IsWorker(ply) or ply:InVehicle() or not IsValid(ent) then return end
+function Stadtwerke.Vehicle(ent)
+    if not IsValid(ent) then return end
     while IsValid(ent:GetParent()) do
         ent = ent:GetParent()
     end
-
     local class = ent:GetClass()
-    local simfphys = class == "gmod_sent_vehicle_fphysics_base"
-    local alongX = ent.IsGlideVehicle or ent.LVS
-    if class == "prop_vehicle_prisoner_pod" or not (ent:IsVehicle() or alongX or simfphys) then return end
-    if not Stadtwerke.IsWorker(owner(ent)) then return end
+    if class == "prop_vehicle_prisoner_pod" then return end
+    if ent:IsVehicle() or ent.IsGlideVehicle or ent.LVS or class == SIMFPHYS then return ent end
+end
 
+function Stadtwerke.Trunk(ply, ent)
+    if not Stadtwerke.IsWorker(ply) or ply:InVehicle() then return end
+    ent = Stadtwerke.Vehicle(ent)
+    if not ent or not Stadtwerke.IsWorker(owner(ent)) then return end
+    local cars = Stadtwerke.Lists.cars
+    if next(cars) and not cars[string.lower(ent:GetModel())] then return end
+
+    local simfphys = ent:GetClass() == SIMFPHYS
+    local alongX = ent.IsGlideVehicle or ent.LVS
     local pos, mins, maxs = ent:WorldToLocal(ply:GetPos()), ent:OBBMins(), ent:OBBMaxs()
     if simfphys then alongX = maxs.x - mins.x > maxs.y - mins.y end
     local axis, side = alongX and "x" or "y", alongX and "y" or "x"

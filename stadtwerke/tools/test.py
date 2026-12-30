@@ -21,6 +21,11 @@ def plain(value):
 def boot():
     lua = LuaRuntime(unpack_returned_tuples=True)
 
+    def table(value):
+        if isinstance(value, dict):
+            return lua.table_from({k: table(v) for k, v in value.items()})
+        return lua.table_from([table(v) for v in value]) if isinstance(value, list) else value
+
     def query(text):
         rows = db.execute(text).fetchall()
         return lua.table_from([lua.table_from({k: str(r[k]) for k in r.keys()}) for r in rows]) if rows else None
@@ -28,7 +33,7 @@ def boot():
     lua.globals().py = lua.table_from({
         "query": query,
         "json": lambda value: json.dumps(plain(value)),
-        "parse": lambda text: lua.table_from(json.loads(text)) if text.startswith("{") else None,
+        "parse": lambda text: table(json.loads(text)) if text[:1] in ("{", "[") else None,
         "read": lambda path: (LUA / path).read_text(encoding="utf-8"),
     })
     lua.execute(r"""
@@ -45,6 +50,10 @@ function ErrorNoHalt(text) error(text) end
 function include(path) return assert(loadstring(py.read(path), "@" .. path))() end
 function string.Trim(t) return (t:match("^%s*(.-)%s*$")) end
 function SortedPairs(t) local k, i = table.GetKeys(t), 0 return function() i = i + 1 return k[i], t[k[i]] end end
+function isstring(v) return type(v) == "string" end
+function string.GetFileFromFilename(t) return t:match("[^/]*$") end
+function string.StripExtension(t) return (t:gsub("%.%w+$", "")) end
+function table.Copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
 function table.GetKeys(t) local k = {} for key in pairs(t) do k[#k + 1] = key end table.sort(k) return k end
 
 local vector = {}
@@ -83,6 +92,8 @@ function entity:OBBMaxs() return Vector(40, 100, 60) end
 function entity:GetModelBounds() return Vector(-30, -5, -10), Vector(30, 5, 10) end
 function entity:WorldSpaceAABB() return self.pos, self.pos end
 function entity:getDoorOwner() return self.owner end
+function entity:SetNWEntity(name, v) self["nw" .. name] = v end
+function entity:GetNWEntity(name) return self["nw" .. name] or NULL end
 function entity:EntIndex() return self.index end
 function entity:NetworkVar(_, _, name) self["Set" .. name] = function(s, v) s["nw" .. name] = v end self["Get" .. name] = function(s) return s["nw" .. name] end end
 for _, name in ipairs({ "EmitSound", "PhysicsInit", "SetMoveType", "SetSolid", "SetUseType", "NextThink", "SetHoldType", "SetNextPrimaryFire", "SetNextSecondaryFire", "SendWeaponAnim" }) do entity[name] = function() end end
@@ -134,9 +145,20 @@ net = {
     ReadString = function() return table.remove(inbox, 1) end,
     ReadUInt = function() return table.remove(inbox, 1) end
 }
+RPExtraTeams = { { command = "citizen", name = "Bürger", color = Color(20, 150, 20) }, [3] = { command = "techniker", name = "Techniker", color = Color(0, 0, 200) } }
+list = { Get = function(name) return name == "Vehicles" and { Jeep = { Name = "#spawnmenu.vehicle.jeep" }, vw_t5 = { Name = "VW T5" } } or {} end }
+undone = {}
+undo = { Create = function() end, AddEntity = function(e) undone[#undone + 1] = e end, SetPlayer = function() end, Finish = function() end }
+util.IsValidModel = function(m) return m == "models/box.mdl" or m == "models/deko.mdl" end
+util.IsValidProp = function(m) return m == "models/box.mdl" end
+function DoPlayerEntitySpawn(ply, class, model)
+    local ent = make(class, { model = model, pos = ply:GetEyeTrace().HitPos })
+    if class == "prop_physics" then ent.GetPhysicsObject = function() return { IsValid = function() return true end, EnableMotion = function(_, on) ent.frozen = not on end } end end
+    return ent
+end
 DarkRP = {
-    createJob = function(_, job) assert(job.command and job.model and job.weapons) return 7 end,
-    createVehicle = function(v) assert(v.allowed[1] == 7) end,
+    createJob = function(name, job) assert(job.command and job.model and job.weapons) job.name = name RPExtraTeams[7] = job return 7 end,
+    createVehicle = function(v) assert(v.allowed == nil) shop = v end,
     notify = function(_, _, _, text) notes[#notes + 1] = text end,
     formatMoney = function(n) return "$" .. n end,
     findEmptyPos = function(pos) return pos end
@@ -150,7 +172,9 @@ function worker(super)
     function ply:IsSuperAdmin() return super or false end
     function ply:addMoney(n) self.money = self.money + n end
     function ply:GetWeapon() return self.weapon or NULL end
-    function ply:Give(class) self.weapon = make(class) self.weapon.GetOwner = function() return ply end return self.weapon end
+    function ply:isArrested() return self.arrested or false end
+    function ply:StripWeapon() self.weapon = nil end
+    function ply:Give(class) if self.weapon then return NULL end self.weapon = make(class) self.weapon.GetOwner = function() return ply end return self.weapon end
     function ply:SelectWeapon() end
     function ply:SetAnimation() end
     function ply:ConCommand(text) self.command = text end
@@ -334,8 +358,52 @@ receivers.stadtwerke_config(0, b) assert(out.stadtwerke_config == nil)
 hooks.PlayerUse(a, car)
 for _ = 1, 4 do act(a, "take", "pylone") end
 assert(a.weapon:GetCount() == 2)
+assert(manage(boss, "set", nil, '{"job.salary": 80, "job.max": 129}') == "1 Wert gespeichert." and RPExtraTeams[7].salary == 80 and RPExtraTeams[7].max == 4)
+
+-- Props, Fahrzeuge und Jobs: nur Superadmin
+local van = make("prop_vehicle_jeep", { vehicle = true, owner = b, model = "models/VW/t5.mdl", VehicleName = "vw_t5" })
+local count = #world
+for action, value in pairs({ spawn = "models/box.mdl", car = "", nocar = "models/vw/t5.mdl", job = "citizen" }) do assert(manage(a, action, van, value) == nil) end
+assert(#world == count and not next(Stadtwerke.Lists.cars) and not Stadtwerke.Lists.jobs.citizen)
+
+-- Prop aufstellen: ohne Physik als feste Deko, danach direkt als Anlage nutzbar
+assert(manage(boss, "spawn", nil, "models/gibtsnicht.mdl"):find("gibt es") and #world == count)
+manage(boss, "spawn", nil, " models/box.mdl ")
+local box = boss:GetNWEntity("StadtwerkeProp")
+assert(box.class == "prop_physics" and box.frozen and undone[1] == box)
+manage(boss, "spawn", nil, "models/deko.mdl")
+local deko = boss:GetNWEntity("StadtwerkeProp")
+assert(deko.class == "prop_dynamic")
+assert(manage(boss, "add", deko, "laterne") == "Laterne gespeichert." and deko.removed and #objects() == 3)
+manage(boss, "remove", objects()[3])
+
+-- Fahrzeuge: erst ab dem ersten Eintrag eingeschränkt, Sitz zählt als Fahrzeug
+car.model, car.VehicleName = "models/buggy.mdl", "Jeep"
+assert(hooks.PlayerUse(a, car) == false and hooks.PlayerUse(a, van) == false)
+assert(manage(boss, "car", a):find("Schau") and manage(boss, "car"):find("Schau"))
+assert(manage(boss, "car", make("prop_vehicle_prisoner_pod", { vehicle = true, parent = van })) == "VW T5 hinterlegt.")
+assert(hooks.PlayerUse(a, car) == nil and hooks.PlayerUse(a, van) == false)
+act(a, "back") assert(a.weapon:GetItem() == "")
+assert(manage(boss, "car", car) == "Jeep hinterlegt." and hooks.PlayerUse(a, car) == false)
+assert(manage(boss, "car", make("glide_x", { IsGlideVehicle = true, PrintName = "Bobcat", model = "models/x/bob.mdl" })) == "Bobcat hinterlegt.")
+assert(manage(boss, "car", make("lvs_y", { LVS = true, model = "models/y/kran.mdl" })) == "kran hinterlegt.")
+assert(manage(boss, "nocar", nil, "models/x/bob.mdl") == "Bobcat entfernt." and manage(boss, "nocar", nil, "x"):find("nicht"))
+manage(boss, "nocar", nil, "models/y/kran.mdl") manage(boss, "nocar", nil, "models/buggy.mdl")
+
+-- Jobs: zuweisen gibt das Werkzeug, entziehen räumt auf, einer bleibt immer
+b.team, b.weapon = 3, nil
+assert(not Stadtwerke.IsWorker(b) and not shop.customCheck(b))
+assert(manage(boss, "job", nil, "stadtwerke"):find("Mindestens") and manage(boss, "job", nil, "quatsch"):find("nicht"))
+assert(manage(boss, "job", nil, "techniker") == "Techniker gehört jetzt zu den Stadtwerken.")
+assert(Stadtwerke.IsWorker(b) and Stadtwerke.IsWorker(a) and b.weapon and shop.customCheck(b))
+b.weapon = nil b.arrested = true hooks.PlayerLoadout(b) assert(not b.weapon)
+b.arrested = false hooks.PlayerLoadout(b) assert(b.weapon)
+hooks.PlayerUse(b, van) act(b, "take", "schranke") b.weapon:PrimaryAttack() assert(#barriers() == 1)
+manage(boss, "job", nil, "techniker") assert(not Stadtwerke.IsWorker(b) and not b.weapon and #barriers() == 0)
+manage(boss, "job", nil, "techniker") manage(boss, "job", nil, "stadtwerke")
+assert(Stadtwerke.IsWorker(b) and not Stadtwerke.IsWorker(a) and out.stadtwerke_config.text:find('"techniker": true'))
 """)
-assert [r["id"] for r in db.execute("SELECT id FROM stadtwerke_config ORDER BY id")] == ["interval", "pylone.stock", "strom.pay"]
+assert [r["id"] for r in db.execute("SELECT id FROM stadtwerke_config ORDER BY id")] == ["interval", "job.salary", "pylone.stock", "strom.pay"]
 
 again = boot()
 again.execute(r"""
@@ -345,6 +413,9 @@ hooks.InitPostEntity()
 local list = ents.FindByClass("stadtwerke_objekt")
 assert(#list == 2 and original.removed)
 assert(Stadtwerke.Config.Types.strom.pay == 400 and Stadtwerke.Config.Types.wasser.pay == 300 and interval == 60)
+local lists = Stadtwerke.Lists
+assert(lists.jobs.techniker and not lists.jobs.stadtwerke and lists.cars["models/vw/t5.mdl"] == "VW T5" and not lists.cars["models/buggy.mdl"])
+assert(RPExtraTeams[7].salary == 80)
 assert(list[1]:GetNumber() == 1 and list[1]:GetKind() == "strom" and list[1].model == "models/o'neil.mdl" and list[1].pos.x == 1.5)
 """)
 print("OK")

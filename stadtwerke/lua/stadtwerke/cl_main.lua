@@ -233,16 +233,35 @@ local function orderList(objects)
 end
 
 local function adminData(objects)
-    local data = { objects = objects, kinds = {}, settings = {} }
+    local ply, lists = LocalPlayer(), Stadtwerke.Lists
+    local data = { objects = objects, kinds = {}, settings = {}, props = config.Props, cars = {}, jobs = {} }
     for id, kind in SortedPairs(config.Types) do
         data.kinds[#data.kinds + 1] = { id = id, name = kind.name }
     end
     for i, entry in ipairs(Stadtwerke.Settings) do
         data.settings[i] = { id = entry.id, name = entry.name, min = entry.min, max = entry.max, normal = entry.default, value = entry.target[entry.field] }
     end
-    local prop = LocalPlayer():GetEyeTrace().Entity
-    if IsValid(prop) and Stadtwerke.Convertible[prop:GetClass()] then
-        data.prop = { id = prop:EntIndex(), model = prop:GetModel() }
+    for model, name in SortedPairs(lists.cars) do
+        data.cars[#data.cars + 1] = { model = model, name = name }
+    end
+    for index, job in SortedPairs(RPExtraTeams) do
+        data.jobs[#data.jobs + 1] = {
+            command = job.command,
+            name = job.name,
+            color = string.format("rgb(%d,%d,%d)", job.color.r, job.color.g, job.color.b),
+            players = team.NumPlayers(index),
+            on = lists.jobs[job.command] == true
+        }
+    end
+
+    local aimed = ply:GetEyeTrace().Entity
+    -- Dünne Props trifft der Blick nicht, dann gilt das zuletzt aufgestellte
+    local prop = IsValid(aimed) and Stadtwerke.Convertible[aimed:GetClass()] and aimed or ply:GetNWEntity("StadtwerkeProp")
+    if IsValid(prop) then data.prop = { id = prop:EntIndex(), model = prop:GetModel() } end
+    local car = Stadtwerke.Vehicle(ply:InVehicle() and ply:GetVehicle() or aimed)
+    if car then
+        local model = string.lower(car:GetModel())
+        data.car = { id = car:EntIndex(), model = model, known = lists.cars[model] ~= nil }
     end
     return data
 end
@@ -329,7 +348,10 @@ net.Receive("stadtwerke_admin", function()
 end)
 
 net.Receive("stadtwerke_config", function()
-    Stadtwerke.Apply(util.JSONToTable(net.ReadString()) or {})
+    local data = util.JSONToTable(net.ReadString())
+    if not data then return end
+    Stadtwerke.Apply(data.values)
+    Stadtwerke.Lists = data.lists
 end)
 
 hook.Add("InitPostEntity", "Stadtwerke", function()

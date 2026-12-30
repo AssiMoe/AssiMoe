@@ -35,14 +35,27 @@ for _, row in ipairs(query("SELECT * FROM stadtwerke_config") or {}) do
     Stadtwerke.Apply({ [row.id] = row.value })
 end
 
+query("CREATE TABLE IF NOT EXISTS stadtwerke_listen (id TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+for _, row in ipairs(query("SELECT * FROM stadtwerke_listen") or {}) do
+    Stadtwerke.Lists[row.id] = util.JSONToTable(row.value) or Stadtwerke.Lists[row.id]
+end
+
 local function sendConfig(target)
     local values = {}
     for _, entry in ipairs(Stadtwerke.Settings) do
         values[entry.id] = entry.target[entry.field]
     end
     net.Start("stadtwerke_config")
-    net.WriteString(util.TableToJSON(values))
+    net.WriteString(util.TableToJSON({ values = values, lists = Stadtwerke.Lists }))
     net.Send(target)
+end
+
+local function saveList(id, list)
+    if query("REPLACE INTO stadtwerke_listen (id, value) VALUES (%s, %s)", str(id), str(util.TableToJSON(list))) == false then return false end
+    Stadtwerke.Lists[id] = list
+    sendConfig(player.GetAll())
+    return true
 end
 
 net.Receive("stadtwerke_config", function(_, ply)
@@ -201,10 +214,16 @@ end
 hook.Add("PlayerDisconnected", "Stadtwerke", clearBarriers)
 hook.Add("OnPlayerChangedTeam", "Stadtwerke", clearBarriers)
 
+-- Zugewiesene Jobs haben das Werkzeug nicht in ihrer eigenen Waffenliste
+hook.Add("PlayerLoadout", "Stadtwerke", function(ply)
+    if Stadtwerke.IsWorker(ply) and not ply:isArrested() then ply:Give(WEAPON) end
+end)
+
 local function isObject(ent)
     return IsValid(ent) and ent:GetClass() == "stadtwerke_objekt"
 end
 
+local FAILED = "Speichern fehlgeschlagen, siehe Serverkonsole."
 local admin = {}
 
 function admin.add(ent, kind)
@@ -216,7 +235,7 @@ function admin.add(ent, kind)
     local model, pos, ang = ent:GetModel(), ent:GetPos(), ent:GetAngles()
     local saved = query("INSERT INTO stadtwerke_objekte (map, kind, model, pos, ang, mapid) VALUES (%s, %s, %s, %s, %s, %d)",
         str(game.GetMap()), str(kind), str(model), str(tostring(pos)), str(tostring(ang)), ent:MapCreationID())
-    if saved == false then return "Speichern fehlgeschlagen, siehe Serverkonsole." end
+    if saved == false then return FAILED end
 
     ent:Remove()
     spawnObject(tonumber(query("SELECT last_insert_rowid() AS id")[1].id), kind, model, pos, ang)
@@ -271,11 +290,77 @@ function admin.set(_, json)
         else
             saved = query("REPLACE INTO stadtwerke_config (id, value) VALUES (%s, %d)", str(entry.id), value)
         end
-        if saved == false then return "Speichern fehlgeschlagen, siehe Serverkonsole." end
+        if saved == false then return FAILED end
     end
     timer.Adjust("stadtwerke_break", config.BreakInterval)
     sendConfig(player.GetAll())
     return #applied == 1 and "1 Wert gespeichert." or #applied .. " Werte gespeichert."
+end
+
+function admin.spawn(_, model, ply)
+    model = string.Trim(model)
+    if not util.IsValidModel(model) then return "Das Modell gibt es auf dem Server nicht." end
+    -- Modelle ohne Physik gehen nur als feste Deko, die Physgun greift sie nicht
+    local prop = DoPlayerEntitySpawn(ply, util.IsValidProp(model) and "prop_physics" or "prop_dynamic", model, 0)
+    if not IsValid(prop) then return "Das Prop ließ sich nicht aufstellen." end
+
+    local phys = prop:GetPhysicsObject()
+    if IsValid(phys) then phys:EnableMotion(false) end
+    if prop.CPPISetOwner then prop:CPPISetOwner(ply) end
+    undo.Create("Prop")
+    undo.AddEntity(prop)
+    undo.SetPlayer(ply)
+    undo.Finish()
+    ply:SetNWEntity("StadtwerkeProp", prop)
+    return "Prop steht. Ausrichten oder gleich als Anlage anlegen."
+end
+
+local function carName(car)
+    local key = car.VehicleName or car.GetSpawn_List and car:GetSpawn_List()
+    local data = key and (list.Get("Vehicles")[key] or list.Get("simfphys_vehicles")[key])
+    local name = data and data.Name or car.PrintName
+    -- Namen mit # sind Übersetzungsschlüssel
+    if isstring(name) and name ~= "" and string.sub(name, 1, 1) ~= "#" then return name end
+    return key or string.StripExtension(string.GetFileFromFilename(car:GetModel()))
+end
+
+function admin.car(ent)
+    local car = Stadtwerke.Vehicle(ent)
+    if not car then return "Schau dabei ein Fahrzeug an." end
+    local cars, name = table.Copy(Stadtwerke.Lists.cars), carName(car)
+    cars[string.lower(car:GetModel())] = name
+    return saveList("cars", cars) and name .. " hinterlegt." or FAILED
+end
+
+function admin.nocar(_, model)
+    local cars = table.Copy(Stadtwerke.Lists.cars)
+    local name = cars[model]
+    if not name then return "Das Fahrzeug ist nicht hinterlegt." end
+    cars[model] = nil
+    return saveList("cars", cars) and name .. " entfernt." or FAILED
+end
+
+function admin.job(_, command)
+    local job
+    for _, entry in pairs(RPExtraTeams) do
+        if entry.command == command then job = entry end
+    end
+    if not job then return "Den Job gibt es nicht." end
+
+    local jobs = table.Copy(Stadtwerke.Lists.jobs)
+    jobs[command] = not jobs[command] or nil
+    if not next(jobs) then return "Mindestens ein Job muss bleiben." end
+    if not saveList("jobs", jobs) then return FAILED end
+
+    for _, ply in ipairs(player.GetAll()) do
+        if not Stadtwerke.IsWorker(ply) then
+            clearBarriers(ply)
+            ply:StripWeapon(WEAPON)
+        elseif ply:Alive() and not ply:isArrested() then
+            ply:Give(WEAPON)
+        end
+    end
+    return job.name .. (jobs[command] and " gehört jetzt zu den Stadtwerken." or " gehört nicht mehr zu den Stadtwerken.")
 end
 
 net.Receive("stadtwerke_admin", function(length, ply)

@@ -73,39 +73,53 @@ svg { display: block; }
 .other .kind { background: #aeb3b5; }
 .other .stamp { border-color: #4a4f52; color: #4a4f52; }
 
+#sub { position: absolute; left: 0; right: 0; top: 0; height: 52px; padding-left: 12px; background: #17191a; }
+#sub button { float: left; height: 52px; padding: 4px 20px 0; border-bottom: 4px solid transparent; background: transparent; color: #b9bdbf; }
+#sub button:hover { background: #2a2d2f; color: #fff; }
+#sub button.on { border-bottom-color: #f26a0f; color: #fff; }
+#page { position: absolute; left: 0; right: 0; top: 52px; bottom: 0; }
 #list { right: 372px; background: #fff; }
 #list table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 #list th { height: 48px; padding: 0 8px; border-bottom: 3px solid #17191a; font-size: 15px; text-align: left; }
 #list td { height: 58px; padding: 0 8px; border-bottom: 1px solid #c3c7c9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#list th:first-child, #list td:first-child { width: 84px; padding-left: 32px; }
-#list th:nth-child(4) { width: 104px; }
-#list th:last-child { width: 252px; }
+#list th:first-child, #list td:first-child { padding-left: 32px; }
 #list td svg { float: left; margin-right: 10px; }
 #list .bad { color: #c8102e; font-weight: 600; }
+#list .yes { font-weight: 600; }
+#list .soft { color: #4a4f52; font-size: 14px; }
+#list i { display: inline-block; width: 16px; height: 16px; margin-right: 10px; border: 1px solid #17191a; vertical-align: -2px; }
 #list .act { padding-right: 12px; text-align: right; }
 #list .act button { height: 40px; margin-left: 4px; padding: 0 11px; background: #e4e6e7; color: #17191a; font-size: 15px; }
 #list .act button + button { width: 84px; padding: 0; }
 #list .act button:hover { background: #c3c7c9; }
 #list .act button.sure { background: #c8102e; color: #fff; }
-#list .empty { padding-top: 120px; color: #17191a; }
+#list .empty { padding: 120px 32px 0; color: #17191a; }
 #list .empty small { color: #4a4f52; }
-#side { position: absolute; right: 0; top: 0; bottom: 0; width: 372px; color: #fff; }
-#side h2 { font-size: 20px; line-height: 1.2; }
-#new { position: absolute; left: 24px; right: 24px; top: 20px; height: 142px; }
-#new p { height: 48px; padding: 4px 0; overflow: hidden; color: #b9bdbf; font-size: 14px; word-wrap: break-word; }
-#new button { float: left; width: 32%; height: 48px; margin-right: 2%; background: #f26a0f; color: #17191a; font-size: 14px; }
+#side { position: absolute; right: 0; top: 0; bottom: 0; width: 372px; padding: 20px 24px 0; color: #fff; }
+h2 { font-size: 20px; line-height: 1.2; }
+#side p { padding-top: 8px; color: #b9bdbf; font-size: 15px; word-wrap: break-word; }
+#side button, #save { background: #f26a0f; color: #17191a; }
+#side button:hover, #save:hover { background: #ff8a3c; }
+#side button[disabled], #side button[disabled]:hover, #save[disabled], #save[disabled]:hover { background: #55595b; color: #b9bdbf; }
+#side .wide { width: 100%; height: 48px; margin-top: 16px; font-size: 17px; }
+#props { left: 24px; right: 24px; top: 54px; bottom: 222px; }
+#side #props button { display: block; width: 100%; height: 35px; margin-bottom: 2px; padding: 0 12px; background: #3b4043; color: #fff; font-size: 15px; font-weight: 400; text-align: left; }
+#side #props button:hover { background: #55595b; }
+#props svg { float: left; margin: 1px 12px 0 0; }
+#path { position: absolute; left: 24px; right: 24px; bottom: 166px; height: 44px; }
+#path input { float: left; width: 212px; height: 44px; padding: 0 10px; border: 0; border-radius: 0; background: #fff; color: #17191a; font: inherit; font-size: 14px; }
+#path button { float: right; width: 108px; height: 44px; font-size: 15px; }
+#new { position: absolute; left: 24px; right: 24px; bottom: 14px; height: 134px; }
+#new p { height: 54px; padding: 6px 0; overflow: hidden; font-size: 14px; }
+#new button { float: left; width: 32%; height: 48px; margin-right: 2%; font-size: 14px; }
 #new button:last-child { margin-right: 0; }
-#new button:hover { background: #ff8a3c; }
-#new button[disabled], #new button[disabled]:hover { background: #55595b; color: #b9bdbf; }
-#set { position: absolute; left: 24px; right: 24px; top: 178px; }
-#fields { top: 210px; bottom: 76px; padding: 0 24px; }
+#fields { top: 20px; bottom: 76px; padding: 0 16px 0 32px; }
+#fields > div { float: left; width: 33.333%; padding: 0 24px 16px 3px; color: #fff; }
 #fields label { display: block; position: relative; height: 50px; padding: 14px 104px 0 0; border-bottom: 1px solid #4a4f52; font-size: 15px; line-height: 1.2; }
 #fields label.long { padding-top: 6px; }
 #fields small { display: block; color: #ffb27d; font-size: 13px; }
 #fields input { position: absolute; right: 3px; top: 6px; width: 92px; height: 38px; padding: 0 10px; border: 0; border-radius: 0; background: #fff; color: #17191a; font: inherit; text-align: right; }
-#save { position: absolute; left: 24px; right: 24px; bottom: 14px; width: 324px; height: 48px; background: #f26a0f; color: #17191a; font-size: 17px; }
-#save:hover { background: #ff8a3c; }
-#save[disabled], #save[disabled]:hover { background: #55595b; color: #b9bdbf; }
+#save { position: absolute; right: 32px; bottom: 14px; width: 324px; height: 48px; font-size: 17px; }
 #note { display: none; position: absolute; left: 32px; bottom: 44px; width: 460px; padding: 14px 20px; background: #fff; border: 3px solid #17191a; font-size: 17px; text-align: center; }
 </style>
 </head>
@@ -128,7 +142,14 @@ var ICONS = {
     tool: "M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z"
 };
 var TABS = [["items", "Kofferraum"], ["orders", "Aufträge"], ["admin", "Verwaltung"]];
-var data = null, tab = "", drawn = "", fields = "", noteTimer;
+var PAGES = [["objects", "Anlagen"], ["cars", "Fahrzeuge"], ["jobs", "Jobs"], ["settings", "Einstellungen"]];
+var FRAMES = {
+    objects: '<div id="list" class="scroll"></div><div id="side"><h2>1. Prop aufstellen</h2><div id="props" class="scroll"></div><div id="path"><input type="text" maxlength="200" placeholder="Anderes Modell: Pfad" aria-label="Pfad zum Modell"><button>Aufstellen</button></div><div id="new"></div></div>',
+    cars: '<div id="list" class="scroll"></div><div id="side"></div>',
+    jobs: '<div id="list" class="scroll"></div><div id="side"><h2>Jobs zuweisen</h2><p>Zugewiesene Jobs dürfen an Kofferraum, Werkzeug und Aufträge und bekommen den Lohn.</p><p>Gehalt und Plätze vom Job Stadtwerke stehen unter Einstellungen.</p></div>',
+    settings: '<div id="fields" class="scroll"></div><button id="save">Speichern</button>'
+};
+var data = null, tab = "", page = "objects", drawn = "", fields = "", noteTimer;
 function id(name) { return document.getElementById(name); }
 function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -220,17 +241,53 @@ function row(item) {
     return add(el("tr"), el("td", "", item.number), add(el("td"), icon(item.kind, "tool", 24, "#17191a"), document.createTextNode(item.name)),
         state, el("td", "", item.distance + " m"), acts);
 }
-function drawList(list, objects) {
-    var table = el("table"), head = el("tr"), titles = ["Nr.", "Anlage", "Zustand", "Entfernung", ""];
+function drawTable(columns, items, toRow, emptyText, emptyHint) {
+    var list = id("list"), top = list.scrollTop, table = el("table"), head = el("tr"), cell;
     list.innerHTML = "";
-    if (!objects.length) {
-        add(list, add(el("div", "empty", "Noch keine Anlagen."), el("small", "", "Schau ein Prop an und leg es rechts an.")));
+    if (!items.length) {
+        add(list, add(el("div", "empty", emptyText), el("small", "", emptyHint)));
         return;
     }
-    for (var t = 0; t < titles.length; t++) head.appendChild(el("th", "", titles[t]));
+    for (var c = 0; c < columns.length; c++) {
+        cell = el("th", "", columns[c][0]);
+        if (columns[c][1]) cell.style.width = columns[c][1] + "px";
+        head.appendChild(cell);
+    }
     table.appendChild(head);
-    for (var i = 0; i < objects.length; i++) table.appendChild(row(objects[i]));
+    for (var i = 0; i < items.length; i++) table.appendChild(toRow(items[i]));
     list.appendChild(table);
+    list.scrollTop = top;
+}
+function carRow(car) {
+    return add(el("tr"), el("td", "yes", car.name), el("td", "soft", car.model),
+        add(el("td", "act"), button("Entfernen", function () { manage("nocar", 0, car.model); })));
+}
+function jobRow(job) {
+    var color = el("i");
+    color.style.background = job.color;
+    return add(el("tr"), add(el("td"), color, document.createTextNode(job.name)), el("td", "", job.players),
+        el("td", job.on ? "yes" : "soft", job.on ? "Stadtwerke" : "Nicht zugewiesen"),
+        add(el("td", "act"), button(job.on ? "Entziehen" : "Zuweisen", function () { manage("job", 0, job.command); })));
+}
+function propButton(prop) {
+    var node = button("", function () { manage("spawn", 0, prop.model); });
+    node.title = prop.model;
+    return add(node, icon(prop.kind, "tool", 22, "#f26a0f"), document.createTextNode(prop.name));
+}
+function drawProps(props) {
+    var input = id("path").getElementsByTagName("input")[0];
+    function place() { if (input.value) manage("spawn", 0, input.value); }
+    for (var i = 0; i < props.length; i++) id("props").appendChild(propButton(props[i]));
+    id("path").getElementsByTagName("button")[0].onclick = place;
+    input.onkeydown = function (event) { if (event.keyCode === 13) place(); };
+}
+function drawCar(side, car) {
+    var node = button(car && car.known ? "Schon hinterlegt" : "Hinterlegen", function () { manage("car", car.id); }, "wide");
+    node.disabled = !car || car.known;
+    side.innerHTML = "";
+    add(side, el("h2", "", "Fahrzeug hinterlegen"),
+        el("p", "", car ? car.model : "Schau ein Fahrzeug an oder setz dich rein und öffne die Verwaltung noch mal."), node,
+        el("p", "", "Sobald eins hinterlegt ist, haben nur noch hinterlegte Fahrzeuge einen Kofferraum. Sie müssen weiter einem Stadtwerker gehören."));
 }
 function kindButton(kind, prop) {
     var node = button(kind.name, function () { manage("add", prop.id, kind.id); });
@@ -239,7 +296,7 @@ function kindButton(kind, prop) {
 }
 function drawNew(box, admin) {
     box.innerHTML = "";
-    add(box, el("h2", "", "Neue Anlage"), el("p", "", admin.prop ? admin.prop.model : "Schau ein Prop an und öffne die Verwaltung noch mal."));
+    add(box, el("h2", "", "2. Als Anlage anlegen"), el("p", "", admin.prop ? admin.prop.model : "Stell ein Prop auf, oder schau eins an und öffne die Verwaltung noch mal."));
     for (var i = 0; i < admin.kinds.length; i++) box.appendChild(kindButton(admin.kinds[i], admin.prop));
 }
 function changed() {
@@ -269,26 +326,48 @@ function setting(entry) {
     return add(label, input);
 }
 function drawFields(settings) {
-    var box = id("fields"), top = box.scrollTop;
+    var box = id("fields"), top = box.scrollTop, groups = [], titles = ["Betrieb", "Aufträge", "Kofferraum"], key;
     box.innerHTML = "";
-    for (var i = 0; i < settings.length; i++) box.appendChild(setting(settings[i]));
+    for (var g = 0; g < titles.length; g++) {
+        groups[g] = add(el("div"), el("h2", "", titles[g]));
+        box.appendChild(groups[g]);
+    }
+    for (var i = 0; i < settings.length; i++) {
+        key = settings[i].id;
+        groups[/\.stock$/.test(key) ? 2 : /\.(pay|time)$/.test(key) ? 1 : 0].appendChild(setting(settings[i]));
+    }
     box.scrollTop = top;
     changed();
 }
+function openPage(name) { return function () { page = name; draw(); }; }
 function drawAdmin(body) {
-    if (drawn !== "admin") {
-        body.innerHTML = '<div id="list" class="scroll"></div><div id="side"><div id="new"></div><h2 id="set">Einstellungen</h2><div id="fields" class="scroll"></div><button id="save">Speichern</button></div>';
-        id("save").onclick = function () { manage("set", 0, JSON.stringify(changed())); };
-        fields = "";
+    var admin = data.admin, fresh = drawn !== "admin-" + page, next;
+    if (fresh) {
+        body.innerHTML = '<div id="sub"></div><div id="page">' + FRAMES[page] + "</div>";
+        for (var i = 0; i < PAGES.length; i++) id("sub").appendChild(button(PAGES[i][1], openPage(PAGES[i][0]), PAGES[i][0] === page ? "on" : ""));
     }
-    var list = id("list"), top = list.scrollTop, next = JSON.stringify(data.admin.settings);
-    drawList(list, data.admin.objects);
-    list.scrollTop = top;
-    drawNew(id("new"), data.admin);
-    // Nur bei neuen Werten neu aufbauen, sonst gehen halb getippte Zahlen verloren
-    if (next !== fields) {
-        fields = next;
-        drawFields(data.admin.settings);
+    if (page === "objects") {
+        if (fresh) drawProps(admin.props);
+        drawTable([["Nr.", 76], ["Anlage", 170], ["Zustand"], ["Entfernung", 98], ["", 250]], admin.objects, row,
+            "Noch keine Anlagen.", "Stell rechts ein Prop auf und leg es als Anlage an.");
+        drawNew(id("new"), admin);
+    } else if (page === "cars") {
+        drawTable([["Fahrzeug", 230], ["Modell"], ["", 124]], admin.cars, carRow,
+            "Alle Fahrzeuge erlaubt.", "Jedes Fahrzeug eines Stadtwerkers hat einen Kofferraum.");
+        drawCar(id("side"), admin.car);
+    } else if (page === "jobs") {
+        drawTable([["Job"], ["Spieler", 84], ["Zugehörigkeit", 170], ["", 124]], admin.jobs, jobRow, "Keine Jobs.", "");
+    } else {
+        if (fresh) {
+            id("save").onclick = function () { manage("set", 0, JSON.stringify(changed())); };
+            fields = "";
+        }
+        next = JSON.stringify(admin.settings);
+        // Nur bei neuen Werten neu aufbauen, sonst gehen halb getippte Zahlen verloren
+        if (next !== fields) {
+            fields = next;
+            drawFields(admin.settings);
+        }
     }
 }
 
@@ -310,7 +389,7 @@ function draw() {
         if (tab === "items") drawItems(body); else drawOrders(body);
         body.firstChild.scrollTop = top;
     }
-    drawn = tab;
+    drawn = tab === "admin" ? "admin-" + page : tab;
 }
 function render(next) { data = next; draw(); }
 function show(name) { tab = name; }

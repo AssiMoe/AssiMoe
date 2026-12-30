@@ -33,6 +33,19 @@ Rechtsklick mit dem Werkzeug zeigt die Aufträge.]],
         wasser = { name = "Wasserleitung", tool = "rohrzange", time = 10, pay = 300, effect = "water" }
     },
 
+    -- Auswahl in der Verwaltung, jedes andere Modell geht dort über den Pfad
+    Props = {
+        { kind = "strom", name = "Stromkasten", model = "models/props_lab/powerbox01a.mdl" },
+        { kind = "strom", name = "Schaltkasten", model = "models/props_c17/substation_stripebox01a.mdl" },
+        { kind = "strom", name = "Transformator", model = "models/props_c17/substation_transformer01d.mdl" },
+        { kind = "laterne", name = "Straßenlaterne", model = "models/props_c17/lamppost03a_off.mdl" },
+        { kind = "laterne", name = "Flutlicht", model = "models/props_c17/light_floodlight02_off.mdl" },
+        { kind = "laterne", name = "Strahler", model = "models/props_wasteland/light_spotlight01_lamp.mdl" },
+        { kind = "wasser", name = "Ventil", model = "models/props_pipes/valve003.mdl" },
+        { kind = "wasser", name = "Rohrleitung", model = "models/props_c17/gaspipes006a.mdl" },
+        { kind = "wasser", name = "Boiler", model = "models/props_c17/furnitureboiler001a.mdl" }
+    },
+
     -- Workshop-IDs, die Spieler beim Verbinden laden, zum Beispiel { "922443220" }
     Workshop = {},
 

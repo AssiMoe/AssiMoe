@@ -8,11 +8,16 @@ Ordner `stadtwerke` nach `garrysmod/addons/` kopieren und den Server neu starten
 
 ## Verwaltung (Superadmin)
 
-Prop spawnen, ausrichten, anschauen und `!stadtwerke` in den Chat schreiben, oder `stadtwerke_admin` in die Konsole. Dort legst du Anlagen an, springst hin, löst Störungen aus, behebst oder löschst sie. Außerdem stellst du Lohn, Dauer, Abstände und Stückzahlen ein.
+`!stadtwerke` in den Chat schreiben, oder `stadtwerke_admin` in die Konsole.
 
-Die Einstellungen werden gespeichert und gelten sofort für alle. Sie haben Vorrang vor den Startwerten in der `config.lua`.
+- **Anlagen:** Prop aus der Liste oder per Modellpfad aufstellen, es erscheint dort, wo du hinschaust. Bei Bedarf mit der Physgun ausrichten, dann als Anlage anlegen. Bestehende Anlagen: hinspringen, stören, beheben, löschen.
+- **Fahrzeuge:** Fahrzeug anschauen oder reinsetzen und hinterlegen. Ohne Eintrag hat jedes Fahrzeug eines Stadtwerkers einen Kofferraum, ab dem ersten Eintrag nur noch die hinterlegten Modelle.
+- **Jobs:** festlegen, welche Jobs zu den Stadtwerken gehören. Sie bekommen das Werkzeug und dürfen an Kofferraum und Aufträge.
+- **Einstellungen:** Störungen, Gehalt und Plätze des Jobs, Lohn, Dauer und Stückzahlen. Ein neues Gehalt gilt ab dem nächsten Jobwechsel.
 
-Dasselbe geht auch direkt über die Konsole, immer für das, was du gerade anschaust:
+Alles wird gespeichert und gilt sofort für alle. Sie haben Vorrang vor den Startwerten in der `config.lua`.
+
+Anlagen gehen auch direkt über die Konsole, immer für das, was du gerade anschaust:
 
 | Befehl | Wirkung |
 |---|---|
@@ -30,7 +35,7 @@ Die Anlagen werden pro Map gespeichert. Bewegliche und dynamische Props der Map 
 3. Mit dem passenden Werkzeug die linke Maustaste halten, bis der Balken voll ist.
 4. Absperrungen mit Linksklick aufstellen, mit E einsammeln.
 
-Job, Modelle, Dienstwagen und Startwerte stehen in `lua/stadtwerke/config.lua`.
+Job, Prop-Auswahl, Dienstwagen und Startwerte stehen in `lua/stadtwerke/config.lua`.
 
 ## Andere Props verwenden
 
