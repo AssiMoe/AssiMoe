@@ -510,21 +510,27 @@ function admin.vdel(_, data)
     catalogVersion = catalogVersion + 1
 end
 
-local function spot(ply)
-    local pos = ply:GetPos()
-    return { x = math.Round(pos.x), y = math.Round(pos.y), z = math.Round(pos.z), yaw = math.Round(ply:EyeAngles().y) }
+local function spotAt(pos, yaw)
+    return { x = math.Round(pos.x), y = math.Round(pos.y), z = math.Round(pos.z), yaw = math.Round(yaw) }
 end
 
-function admin.pladd(ply, data)
-    local name = line(data.name, 1, 40)
+local function spot(ply)
+    return spotAt(ply:GetPos(), ply:EyeAngles().y)
+end
+
+local function addPlace(place, name)
+    name = line(name, 1, 40)
     if not name then return false end
     local places, id = AG.Places(), 1
-    for _, place in ipairs(places) do id = math.max(id, place.id + 1) end
-    local place = spot(ply)
+    for _, other in ipairs(places) do id = math.max(id, other.id + 1) end
     place.id, place.name, place.kind, place.cats, place.slots = id, name, "both", {}, {}
     place.model = "models/humans/group01/male_07.mdl"
     places[#places + 1] = place
     AG.SpawnNPCs()
+end
+
+function admin.pladd(ply, data)
+    return addPlace(spot(ply), data.name)
 end
 
 local function onPlace(action)
@@ -601,6 +607,51 @@ end
 
 function handlers.look(ply, data)
     if ply:IsSuperAdmin() and sessions[ply] then sessions[ply].look = sid64(data.sid) end
+end
+
+local function nearest(pos, slots, range)
+    local best, found, index = range * range
+    for _, place in ipairs(AG.Places()) do
+        for i, point in ipairs(slots and place.slots or { place }) do
+            local away = pos:DistToSqr(Vector(point.x, point.y, point.z))
+            if away <= best then best, found, index = away, place, i end
+        end
+    end
+    return found, index
+end
+
+local function toolDone()
+    AG.SaveConfig()
+    pushAll()
+    return true
+end
+
+function AG.ToolPlace(ply, pos, name)
+    if not ply:IsSuperAdmin() or addPlace(spotAt(pos, ply:EyeAngles().y + 180), name) == false then return false end
+    AG.Notify(ply, "msg_saved", 0)
+    return toolDone()
+end
+
+function AG.ToolSlot(ply, pos)
+    if not ply:IsSuperAdmin() then return false end
+    local place = nearest(pos, false, 100000)
+    if not place then return fail(ply, "err_noplace") end
+    place.slots[#place.slots + 1] = spotAt(pos, ply:EyeAngles().y)
+    AG.Notify(ply, "msg_slot", 0, place.name)
+    return toolDone()
+end
+
+function AG.ToolRemove(ply, pos)
+    if not ply:IsSuperAdmin() then return false end
+    local place, index = nearest(pos, true, 120)
+    if not place then return fail(ply, "err_noslot") end
+    table.remove(place.slots, index)
+    AG.Notify(ply, "msg_slot_gone", 0, place.name)
+    return toolDone()
+end
+
+function AG.ToolShow(ply)
+    if ply:IsSuperAdmin() then send(ply, "places", AG.Places()) end
 end
 
 local function allowed(ply)

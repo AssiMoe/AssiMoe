@@ -153,6 +153,8 @@ AssiGarage.Lang.de = {
     msg_offer_declined = "%s hat dein Angebot abgelehnt.",
     msg_transfer_got = "Du hast jetzt: %s.",
     msg_transfer_done = "%s gehört jetzt %s.",
+    msg_slot = "Ausparkplatz angelegt für %s.",
+    msg_slot_gone = "Ausparkplatz gelöscht bei %s.",
 
     err_input = "Das geht so nicht. Prüfe deine Angaben.",
     err_place = "Dafür musst du am richtigen Standort stehen.",
@@ -170,5 +172,7 @@ AssiGarage.Lang.de = {
     err_spawn = "Das Fahrzeug konnte nicht erstellt werden.",
     err_far = "Das Fahrzeug ist zu weit weg.",
     err_occupied = "Es sitzt noch jemand im Fahrzeug.",
-    err_offer = "Dieses Angebot gilt nicht mehr."
+    err_offer = "Dieses Angebot gilt nicht mehr.",
+    err_noplace = "Stell zuerst eine Figur auf.",
+    err_noslot = "Hier ist kein Ausparkplatz."
 }

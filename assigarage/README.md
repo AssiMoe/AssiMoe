@@ -10,6 +10,8 @@ Händler, Garage und Verwaltung für Garry's Mod. DarkRP ist optional, ohne Dark
 4. **Standorte**: an die gewünschte Stelle gehen, Namen eintragen, **Hier aufstellen**.
 5. Auf den Parkplatz stellen, in Fahrtrichtung schauen, **Ausparkplatz hier anlegen**. Mit **Plätze einblenden** siehst du sie in der Welt.
 
+Figuren und Plätze gehen auch mit der Toolgun (Kategorie **AssiGarage**): Linksklick setzt, Rechtsklick löscht den Ausparkplatz, `R` öffnet das Menü. Ein Platz gehört immer zur nächsten Figur.
+
 ## Fahrzeuge
 
 | Basis | Schaden und Tank werden gemerkt |

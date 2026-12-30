@@ -1,65 +1,48 @@
 TOOL.Category = "AssiGarage"
 TOOL.Name = "#tool.assigarage.name"
-TOOL.ClientConVar = { mode = "garage", model = "models/Humans/Group01/male_02.mdl", category = "" }
+TOOL.ClientConVar = { mode = "slot", name = "Garage" }
 
 if CLIENT then
+    local german = GetConVar("gmod_language"):GetString() == "de"
     language.Add("tool.assigarage.name", "AssiGarage")
-    language.Add("tool.assigarage.desc", "Händler, Garagen und Parkplätze setzen (nur Superadmin)")
-    language.Add("tool.assigarage.0", "Links: setzen. Rechts: nächstes Objekt löschen. R: Verwaltung öffnen.")
-end
-
-local function admin(tool)
-    return tool:GetOwner():IsSuperAdmin()
+    language.Add("tool.assigarage.desc", german and "Figuren und Ausparkplätze setzen (nur Superadmin)" or "Place characters and parking spaces (superadmin only)")
+    language.Add("tool.assigarage.0", german and "Links: setzen. Rechts: Ausparkplatz löschen. R: Menü öffnen." or "Left: place. Right: remove parking space. R: open menu.")
 end
 
 function TOOL:LeftClick(trace)
-    if not admin(self) then return false end
+    local ply = self:GetOwner()
+    if not ply:IsSuperAdmin() then return false end
     if CLIENT then return true end
-    local mode, yaw = self:GetClientInfo("mode"), self:GetOwner():EyeAngles().y
-    if mode == "spot" then
-        AssiGarage.AddPoint("spots", trace.HitPos, yaw)
-    elseif mode == "garage" or mode == "dealer" then
-        local model = self:GetClientInfo("model")
-        AssiGarage.AddPoint("npcs", trace.HitPos, yaw + 180, {
-            kind = mode, model = util.IsValidModel(model) and model or nil,
-            cat = mode == "dealer" and string.sub(self:GetClientInfo("category"), 1, 40) or ""
-        })
-    else
-        return false
+    if self:GetClientInfo("mode") == "place" then
+        return AssiGarage.ToolPlace(ply, trace.HitPos, self:GetClientInfo("name"))
     end
-    return true
+    return AssiGarage.ToolSlot(ply, trace.HitPos)
 end
 
 function TOOL:RightClick(trace)
-    if not admin(self) then return false end
+    local ply = self:GetOwner()
+    if not ply:IsSuperAdmin() then return false end
     if CLIENT then return true end
-    return AssiGarage.RemovePoint(trace.HitPos)
+    return AssiGarage.ToolRemove(ply, trace.HitPos)
 end
 
 function TOOL:Reload()
-    if not admin(self) then return false end
-    if SERVER then AssiGarage.Open(self:GetOwner()) end
+    if SERVER and self:GetOwner():IsSuperAdmin() then AssiGarage.OpenPlace(self:GetOwner()) end
     return false
 end
 
 if SERVER then
-    local function send(ply)
-        if ply:IsSuperAdmin() then AssiGarage.Send(ply, "points", AssiGarage.Map) end
-    end
-
     function TOOL:Think()
-        if (self.NextSend or 0) > CurTime() or not admin(self) then return end
-        self.NextSend = CurTime() + 1
-        send(self:GetOwner())
+        if (self.NextShow or 0) > CurTime() then return end
+        self.NextShow = CurTime() + 1
+        AssiGarage.ToolShow(self:GetOwner())
     end
 end
 
 function TOOL.BuildCPanel(panel)
-    local box = panel:ComboBox("Setzen", "assigarage_mode")
-    box:AddChoice("Garage", "garage")
-    box:AddChoice("Händler", "dealer")
-    box:AddChoice("Parkplatz (Blickrichtung = Fahrtrichtung)", "spot")
-    panel:TextEntry("NPC-Modell", "assigarage_model")
-    panel:TextEntry("Händler nur für Kategorie", "assigarage_category")
-    panel:Button("Verwaltung öffnen", "assigarage")
+    local german = GetConVar("gmod_language"):GetString() == "de"
+    local box = panel:ComboBox(german and "Setzen" or "Place", "assigarage_mode")
+    box:AddChoice(german and "Ausparkplatz (Blickrichtung = Fahrtrichtung)" or "Parking space (view = driving direction)", "slot")
+    box:AddChoice(german and "Figur" or "Character", "place")
+    panel:TextEntry(german and "Name der Figur" or "Character name", "assigarage_name")
 end

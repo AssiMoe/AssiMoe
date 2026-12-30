@@ -153,6 +153,8 @@ AssiGarage.Lang.en = {
     msg_offer_declined = "%s declined your offer.",
     msg_transfer_got = "You now own: %s.",
     msg_transfer_done = "%s now belongs to %s.",
+    msg_slot = "Parking space added for %s.",
+    msg_slot_gone = "Parking space removed from %s.",
 
     err_input = "That does not work. Check your input.",
     err_place = "You need to be at the right location.",
@@ -170,5 +172,7 @@ AssiGarage.Lang.en = {
     err_spawn = "The vehicle could not be created.",
     err_far = "The vehicle is too far away.",
     err_occupied = "Someone is still in the vehicle.",
-    err_offer = "This offer is no longer valid."
+    err_offer = "This offer is no longer valid.",
+    err_noplace = "Place a character first.",
+    err_noslot = "There is no parking space here."
 }

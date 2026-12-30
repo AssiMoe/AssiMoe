@@ -74,7 +74,11 @@ hook.Add("PlayerButtonDown", "AssiGarage", function(ply, button)
     if ply == LocalPlayer() and IsFirstTimePredicted() and button == input.GetKeyCode(key:GetString()) then AG.Request("lock", "{}") end
 end)
 
-local places = {}
+local places, held, heldUntil = {}, {}, 0
+
+function AG.HoldSlots(list)
+    held, heldUntil = list, CurTime() + 2
+end
 
 function AG.ShowSlots(list)
     places = list
@@ -86,7 +90,7 @@ end
 
 hook.Add("PostDrawTranslucentRenderables", "AssiGarage", function(depth, sky)
     if depth or sky then return end
-    for _, place in ipairs(places) do
+    for _, place in ipairs(heldUntil > CurTime() and held or places) do
         for index, slot in ipairs(place.slots) do
             local pos, angle = Vector(slot.x, slot.y, slot.z), Angle(0, slot.yaw, 0)
             render.DrawWireframeBox(pos, angle, Vector(-100, -45, 0), Vector(100, 45, 60), Color(218, 41, 28), true)

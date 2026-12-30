@@ -42,7 +42,7 @@ function AG.LoadConfig()
         if istable(entry) then
             entry.name, entry.cat, entry.model = tostring(entry.name or key), tostring(entry.cat or "-"), tostring(entry.model or "")
             entry.price, entry.service = math.max(0, math.floor(tonumber(entry.price) or 0)), entry.service == true
-            entry.jobs, entry.ranks = entry.jobs or {}, entry.ranks or {}
+            entry.jobs, entry.ranks = istable(entry.jobs) and entry.jobs or {}, istable(entry.ranks) and entry.ranks or {}
         else
             AG.Config.vehicles[key] = nil
         end

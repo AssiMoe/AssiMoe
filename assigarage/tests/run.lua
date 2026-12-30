@@ -285,6 +285,15 @@ send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "mo
 send(chef, "plsave", { id = place.id, name = "Hafen", kind = "both", model = "../cfg/server.cfg", cats = {} })
 eq(note(chef), "err_input", "nur echte Modelle")
 
+eq(AG.ToolSlot(anna, G.vec(700, 0, 0)), false, "Toolgun nur für Superadmin")
+eq(AG.ToolPlace(chef, G.vec(9000, 0, 0), "Flughafen"), true, "Toolgun stellt Figur auf")
+AG.ToolSlot(chef, G.vec(9300, 0, 0))
+eq(#AG.Places()[2].slots, 1, "Platz gehört zur nächsten Figur")
+eq(#place.slots, 1, "andere Figur unverändert")
+AG.ToolRemove(chef, G.vec(9310, 0, 0))
+eq(#AG.Places()[2].slots, 0, "Toolgun löscht Platz")
+eq(AG.ToolRemove(chef, G.vec(20000, 0, 0)), false, "nichts zu löschen")
+
 send(chef, "give", { sid = anna.sid, key = "ent:odd_hover" })
 local gift = AG.Rows(anna.sid)[2]
 eq(AG.SellValue(gift), 0, "Geschenke lassen sich nicht zu Geld machen")

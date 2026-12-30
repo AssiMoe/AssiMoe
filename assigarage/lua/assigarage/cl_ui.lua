@@ -165,6 +165,10 @@ function receivers.state(data)
     end
 end
 
+function receivers.places(data)
+    AG.HoldSlots(data)
+end
+
 function receivers.msg(data)
     local money = currency()
     local args = {}
