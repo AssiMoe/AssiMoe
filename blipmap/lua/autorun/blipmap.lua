@@ -26,21 +26,53 @@ if SERVER then
         y INTEGER NOT NULL
     )]])
 
-    local function send(target, id, name, icon, x, y)
+    local function send(target, key, name, icon, x, y, pin)
         net.Start("blipmap_add")
-        net.WriteUInt(tonumber(id), 32)
+        net.WriteString(key)
         net.WriteString(name)
         net.WriteString(icon)
         net.WriteInt(tonumber(x), 16)
         net.WriteInt(tonumber(y), 16)
+        net.WriteBool(pin)
         net.Send(target)
     end
 
+    local function sendRemove(target, key)
+        net.Start("blipmap_remove")
+        net.WriteString(key)
+        net.Send(target)
+    end
+
+    local function sync(ply)
+        local current = {}
+        hook.Run("BlipMapCollect", ply, function(key, name, icon, pos, pin)
+            current["addon:" .. key] = { name = name, icon = icon, x = math.Round(pos.x), y = math.Round(pos.y), pin = pin == true }
+        end)
+
+        local known = ply.BlipMapKnown
+        ply.BlipMapKnown = current
+        for key, blip in pairs(current) do
+            local old = known[key]
+            if not old or old.name ~= blip.name or old.icon ~= blip.icon or old.x ~= blip.x or old.y ~= blip.y then
+                send(ply, key, blip.name, blip.icon, blip.x, blip.y, blip.pin)
+            end
+        end
+        for key in pairs(known) do
+            if not current[key] then sendRemove(ply, key) end
+        end
+    end
+
+    timer.Create("BlipMap", 1, 0, function()
+        for _, ply in ipairs(player.GetHumans()) do
+            if ply.BlipMapKnown then sync(ply) end
+        end
+    end)
+
     net.Receive("blipmap_ready", function(_, ply)
-        if ply.BlipMapReady then return end
-        ply.BlipMapReady = true
+        if ply.BlipMapKnown then return end
+        ply.BlipMapKnown = {}
         for _, blip in ipairs(query("SELECT * FROM blipmap WHERE map = %s", map) or {}) do
-            send(ply, blip.id, blip.name, blip.icon, blip.x, blip.y)
+            send(ply, blip.id, blip.name, blip.icon, blip.x, blip.y, true)
         end
     end)
 
@@ -53,16 +85,14 @@ if SERVER then
         if name == "" or #name > 100 or #icon > 100 or not icon:match("^[%w_/%-]+%.png$") then return end
 
         if query("INSERT INTO blipmap (map, name, icon, x, y) VALUES (%s, %s, %s, %d, %d)", map, str(name), str(icon), x, y) == false then return end
-        send(player.GetHumans(), sql.QueryValue("SELECT last_insert_rowid()"), name, icon, x, y)
+        send(player.GetHumans(), tostring(sql.QueryValue("SELECT last_insert_rowid()")), name, icon, x, y, true)
     end)
 
     net.Receive("blipmap_remove", function(_, ply)
         if not ply:IsSuperAdmin() then return end
         local id = net.ReadUInt(32)
         if query("DELETE FROM blipmap WHERE id = %d AND map = %s", id, map) == false then return end
-        net.Start("blipmap_remove")
-        net.WriteUInt(id, 32)
-        net.Broadcast()
+        sendRemove(player.GetHumans(), tostring(id))
     end)
 
     hook.Add("PlayerButtonDown", "BlipMap", function(ply, button)
@@ -127,17 +157,19 @@ local function drawMap(left, top, w, h, center, scale, isMini)
 
     for _, blip in pairs(blips) do
         local x, y = toScreen(blip.x, blip.y, w, h, center, scale)
-        if isMini then
+        if isMini and blip.pin then
             x, y = math.Clamp(x, 14, w - 14), math.Clamp(y, 14, h - 14)
         end
-        x, y = left + x, top + y
-        local iconW, iconH = blip.icon:Width(), blip.icon:Height()
-        draw.RoundedBox(6, x - 14, y - 14, 28, 28, badge)
-        surface.SetDrawColor(255, 255, 255)
-        surface.SetMaterial(blip.icon)
-        surface.DrawTexturedRect(x - iconW / 2, y - iconH / 2, iconW, iconH)
-        if not isMini then
-            draw.SimpleTextOutlined(blip.name, "DermaDefaultBold", x, y + 17, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, color_black)
+        if not isMini or x >= 14 and x <= w - 14 and y >= 14 and y <= h - 14 then
+            x, y = left + x, top + y
+            local iconW, iconH = blip.icon:Width(), blip.icon:Height()
+            draw.RoundedBox(6, x - 14, y - 14, 28, 28, badge)
+            surface.SetDrawColor(255, 255, 255)
+            surface.SetMaterial(blip.icon)
+            surface.DrawTexturedRect(x - iconW / 2, y - iconH / 2, iconW, iconH)
+            if not isMini then
+                draw.SimpleTextOutlined(blip.name, "DermaDefaultBold", x, y + 17, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, color_black)
+            end
         end
     end
 
@@ -264,9 +296,10 @@ local function open()
 
         local x, y = frame:CursorPos()
         local menu = DermaMenu(false, frame)
-        for id, blip in pairs(blips) do
+        for key, blip in pairs(blips) do
+            local id = tonumber(key)
             local blipX, blipY = toScreen(blip.x, blip.y, w, h, center, scale)
-            if math.Distance(x, y, blipX, blipY) <= 16 then
+            if id and math.Distance(x, y, blipX, blipY) <= 16 then
                 menu:AddOption("Löschen: " .. blip.name, function()
                     net.Start("blipmap_remove")
                     net.WriteUInt(id, 32)
@@ -289,16 +322,16 @@ end
 net.Receive("blipmap_open", open)
 
 net.Receive("blipmap_add", function()
-    local id = net.ReadUInt(32)
+    local key = net.ReadString()
     local name = net.ReadString()
     local icon = Material(net.ReadString())
     local x = net.ReadInt(16)
     local y = net.ReadInt(16)
-    blips[id] = { name = name, icon = icon, x = x, y = y }
+    blips[key] = { name = name, icon = icon, x = x, y = y, pin = net.ReadBool() }
 end)
 
 net.Receive("blipmap_remove", function()
-    blips[net.ReadUInt(32)] = nil
+    blips[net.ReadString()] = nil
 end)
 
 hook.Add("InitPostEntity", "BlipMap", function()

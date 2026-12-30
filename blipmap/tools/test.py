@@ -47,7 +47,13 @@ sql = {
     LastError = noop,
     SQLStr = function(text) return "'" .. text:gsub("'", "''") .. "'" end
 }
-hook = { Add = function(name, _, callback) hooks[name] = callback end }
+collectors = {}
+hook = {
+    Add = function(name, id, callback) if name == "BlipMapCollect" then collectors[id] = callback else hooks[name] = callback end end,
+    Run = function(name, ...) for _, callback in pairs(collectors) do assert(callback(...) == nil) end end
+}
+timer = { Create = function(_, _, _, callback) tick = callback end }
+traffic = 0
 render = stub({ RenderView = function(data) view, shots = data, shots + 1 hidden = hooks.PrePlayerDraw() end })
 shots, convars, badges, uv = 0, {}, {}, nil
 bit = require("bit")
@@ -98,11 +104,11 @@ local function writeInt(value, bits)
 end
 local function read() return table.remove(queue, 1) end
 net = {
-    Start = function(name) message = { name } end,
+    Start = function(name) message = { name } traffic = traffic + 1 end,
     Receive = function(name, callback) receivers[realm][name] = callback end,
-    WriteString = write, WriteUInt = write, WriteInt = writeInt,
-    ReadString = read, ReadUInt = read, ReadInt = read,
-    Send = deliver("cl"), Broadcast = deliver("cl"), SendToServer = deliver("sv")
+    WriteString = write, WriteUInt = write, WriteInt = writeInt, WriteBool = write,
+    ReadString = read, ReadUInt = read, ReadInt = read, ReadBool = read,
+    Send = deliver("cl"), SendToServer = deliver("sv")
 }
 function load_realm(name)
     realm, SERVER = name, name == "sv"
@@ -233,6 +239,49 @@ g.hooks.PlayerButtonDown(g.me, 23)
 g.created.DFrame.SetPos(g.created.DFrame, 1682, 421)
 g.hooks.PlayerButtonDown(g.me, 23)
 g.load_realm("cl")
+g.me.BlipMapKnown = None
+g.hooks.InitPostEntity()
 g.hooks.HUDPaint()
 assert near(g.badges[14], 1682 + size / 2, 421 + size / 2)
+
+lua.execute((ROOT / "lua/autorun/server/blipmap_addons.lua").read_text(encoding="utf-8"))
+g.tick()
+lua.execute(r"""
+worker, broken, job = true, true, true
+Stadtwerke = { IsWorker = function() return worker end, Config = { Types = { strom = { name = "Stromkasten" } } } }
+local ent = { GetBroken = function() return broken end, FreeFor = function() return true end, GetKind = function() return "strom" end,
+    EntIndex = function() return 7 end, GetPos = function() return Vector(1000.4, -499.6, 3) end }
+ents = { FindByClass = function() return { ent } end }
+AssiGarage = { HasJob = function() return job end, Places = function() return { { id = 1, name = "Autohaus", jobs = {}, x = 2000, y = 0, z = 0 } } end }
+AssiCustoms = { Config = { zones = { ["gm_o'test"] = { { name = "Werkstatt", x = 0, y = 0, z = 0, r = 300 } } } } }
+""")
+g.hooks.PlayerButtonDown(g.me, 23)
+
+
+def shown():
+    g.tick()
+    g.paint()
+    return set(g.drawn.keys()) & {"Störung: Stromkasten", "Autohaus", "Werkstatt"}
+
+
+assert shown() == {"Störung: Stromkasten", "Autohaus", "Werkstatt"}
+assert near(g.drawn["Störung: Stromkasten"], 960, 540)
+before = g.traffic
+g.tick()
+assert g.traffic == before
+g.rightclick(960, 540)
+assert set(g.options.keys()) == {"Blip hier setzen"}
+g.broken = False
+assert shown() == {"Autohaus", "Werkstatt"}
+g.broken, g.worker, g.job = True, False, False
+assert shown() == {"Werkstatt"}
+g.worker = True
+assert shown() == {"Störung: Stromkasten", "Werkstatt"}
+assert g.drawn["Bank's 100% ✓"]
+g.hooks.PlayerButtonDown(g.me, 23)
+lua.execute("net.Start('blipmap_remove') net.WriteUInt(1, 32) net.SendToServer()")
+for pin in (True, False):
+    lua.execute("local pin = ... collectors = { fern = function(_, add) add('fern', 'Fern', 'icon16/a.png', Vector(9000, -500), pin) end } tick() collectors = {} badges = {} hooks.HUDPaint()", pin)
+    assert (g.badges[6] is not None) == pin
+    g.tick()
 print("OK")
