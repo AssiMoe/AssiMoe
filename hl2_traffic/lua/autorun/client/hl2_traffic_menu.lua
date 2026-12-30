@@ -535,6 +535,15 @@ local function DrawRoutes()
     end
 end
 
+local function DrawCrossings()
+    surface.SetDrawColor(C.ink)
+    for _, group in ipairs(T.Crossings) do
+        local x1, y1 = Project(group.pos + group.dir * group.lo)
+        local x2, y2 = Project(group.pos + group.dir * group.hi)
+        surface.DrawTexturedRectRotated((x1 + x2) / 2, (y1 + y2) / 2, math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2), 7, -math.deg(math.atan2(y2 - y1, x2 - x1)))
+    end
+end
+
 local function DrawMarker(pos, yaw, color, text)
     local x, y = Project(pos)
     local dx, dy = math.cos(math.rad(yaw)), -math.sin(math.rad(yaw))
@@ -607,6 +616,7 @@ local function BuildMap(parent)
 
         draw.NoTexture()
         DrawRoutes()
+        DrawCrossings()
 
         for _, pos in ipairs(walking) do
             local x, y = Project(pos)

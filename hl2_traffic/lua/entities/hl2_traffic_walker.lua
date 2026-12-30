@@ -17,6 +17,7 @@ function ENT:Initialize()
     self.Pace = math.Rand(0.85, 1.15)
     self.Side = math.random(10, 35)
     self.PanicUntil, self.PauseUntil, self.DodgeUntil, self.DodgeSide = 0, 0, 0, 1
+    self.Hold, self.Crossing = 0, 0
     self.Mark, self.MarkTime = self:GetPos(), CurTime()
     self:HeadFor(self.From, self.Node)
 end
@@ -51,7 +52,8 @@ function ENT:Walk()
     local now, pos = CurTime(), self:GetPos()
     local node = T.Nodes[self.Node]
 
-    if not node or now < self.PauseUntil then
+    if now < self.Hold then self.Deadline = math.max(self.Deadline, now + T.Config.stuck) end
+    if not node or now < self.PauseUntil or now < self.Hold then
         self:SetGait(ACT_HL2MP_IDLE, 0)
         self.Mark, self.MarkTime = pos, now
         return
@@ -70,7 +72,7 @@ function ENT:Walk()
         local target = T.PickNext(self.From, self.Node)
         if scared then
             if target == self.From then self.PauseUntil = self.PanicUntil end
-        elseif math.random(10) == 1 then
+        elseif now > self.Crossing and math.random(10) == 1 then
             self.PauseUntil = now + math.Rand(3, 8)
         end
         self:HeadFor(self.Node, target)
@@ -91,7 +93,7 @@ function ENT:Walk()
     if scared then
         self:SetGait(ACT_HL2MP_RUN, RUN_SPEED)
     else
-        self:SetGait(ACT_HL2MP_WALK, T.Config.walkSpeed * T.KMH * self.Pace)
+        self:SetGait(ACT_HL2MP_WALK, T.Config.walkSpeed * T.KMH * self.Pace * (now < self.Crossing and 1.25 or 1))
     end
 
     self.loco:FaceTowards(goal)
@@ -114,8 +116,5 @@ function ENT:OnInjured(dmg)
 end
 
 function ENT:OnKilled(dmg)
-    if dmg:GetAttacker():IsPlayer() then
-        hook.Run("OnNPCKilled", self, dmg:GetAttacker(), dmg:GetInflictor())
-    end
     self:BecomeRagdoll(dmg)
 end

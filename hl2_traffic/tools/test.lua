@@ -37,6 +37,11 @@ local function Walker()
     w.Spawn = function() w:Initialize() w.thread = coroutine.create(function() w:RunBehaviour() end) end
     return setmetatable(w, W)
 end
+function E:Alive() return true end
+function E:GetParent() return self.parent end
+function E:GetClass() return self.kind end
+function E:GetForward() local h = self:Heading() return Vec(h.y, -h.x, 0) end
+function E:GetRight() return self:Heading() * -1 end
 function E:IsNextBot() return self.kind == "walker" end
 function E:StartActivity(act) self.gaits[#self.gaits + 1] = act end
 function E:SetHealth(n) self.health = n end
@@ -152,6 +157,7 @@ local function Realm(client)
     env.GetRenderTarget = function(name, w, h) return { GetName = function() return name end, Width = function() return w end, Height = function() return h end } end
     env.CreateMaterial = function() end
     env.render = { PushRenderTarget = function() end, PopRenderTarget = function() end, Clear = function() end, RenderView = function(v) env.shot = v end,
+        ComputeLighting = function() return Vec(1, 0.2, 0) end, DrawQuad = function(a, b, c) env.quads = env.quads + 1 assert((b - a):Cross(c - b).z < 0, "stripes must face up") end,
         SetColorMaterial = function() end, DrawBeam = function() end, DrawSphere = function() env.spheres = env.spheres + 1 end }
     env.EyePos = function() return admin.pos end
     env.draw = { NoTexture = function() end, SimpleTextOutlined = function() end, SimpleText = function(t) env.texts[t] = true end, WordBox = function() end, RoundedBox = function() end }
@@ -191,9 +197,11 @@ local function Realm(client)
     env.math = setmetatable({
         Clamp = function(v, a, b) return math.max(a, math.min(b, v)) end,
         Round = function(v) return math.floor(v + 0.5) end,
+        Approach = function(v, to, by) return v < to and math.min(v + by, to) or math.max(v - by, to) end,
         Rand = function(a, b) return a + (b - a) * math.random() end
     }, { __index = math })
     env.table = setmetatable({
+        Empty = function(t) for k in pairs(t) do t[k] = nil end end,
         HasValue = function(t, x) for _, v in pairs(t) do if v == x then return true end end return false end,
         Copy = Copy,
         GetKeys = function(t) local k = {} for key in pairs(t) do k[#k + 1] = key end return k end,
@@ -212,7 +220,7 @@ local function Realm(client)
     }
     env.util = {
         AddNetworkString = function() end, TableToJSON = Copy, JSONToTable = function(t) return type(t) == "table" and Copy(t) or nil end,
-        TraceLine = function(d) return { Hit = true, HitPos = Vec(d.start.x, d.start.y, 0) } end,
+        TraceLine = function(d) return { Hit = true, HitPos = Vec(d.start.x, d.start.y, world.height and world.height(d.start) or 0), HitNormal = Vec(0, 0, 1) } end,
         TraceHull = function(d)
             local dir, best, hit = d.endpos - d.start, 1, nil
             local len = dir:Length()
@@ -220,11 +228,11 @@ local function Realm(client)
             for e in pairs(entities) do
                 local rel = e:WorldSpaceCenter() - d.start
                 local along = rel:Dot(dir)
-                if e ~= d.filter and not e.ghost and along > 0 and (rel - dir * along):Length() < 65 and (along - 40) / len < best then
+                if e ~= d.filter and not (d.filter.valid == nil and (e == d.filter[1] or e == d.filter[2])) and not e.ghost and along > 0 and (rel - dir * along):Length() < 65 and (along - 40) / len < best then
                     best, hit = math.max((along - 40) / len, 0), e
                 end
             end
-            return { Fraction = best, Entity = hit }
+            return { Fraction = best, Entity = hit, Hit = hit ~= nil }
         end
     }
     env.file = { CreateDir = function() end, Exists = function(p) return p ~= "models/fehlt.mdl" end, Read = function(p) return files[p] end, Write = function(p, d) files[p] = d end }
@@ -246,6 +254,7 @@ local function Realm(client)
             assert(class:find("^prop_vehicle_jeep"))
             return Entity("car", Vec(0, 0, 0))
         end,
+        Iterator = function() return ipairs(env.table.GetKeys(entities)) end,
         FindInSphere = function(p, r) local t = {} for e in pairs(entities) do if e.pos:Distance(p) < r then t[#t + 1] = e end end return t end
     }
     env.undo = { Create = function() end, AddFunction = function(f) undone = f end, SetPlayer = function() end, Finish = function() end }
@@ -377,6 +386,10 @@ end
 assert(ply.chat[#ply.chat]:find("fehlt noch ein Gehweg") and Count(T.Walkers) == 0)
 local car = next(T.Cars)
 local wall = Entity("prop", Vec(1500, 0, 0))
+Step(40)
+assert(car.valid, "cars must drive around a single obstacle")
+local barrier = {}
+for _, y in ipairs({ -240, -120, 120, 240 }) do barrier[#barrier + 1] = Entity("prop", Vec(1500, y, 0)) end
 local gap, stopped = math.huge, false
 Step(60, function()
     if not car.valid then return end
@@ -387,6 +400,7 @@ assert(stopped and gap > 120, "did not stop for the obstacle")
 assert(not car.valid, "stuck car must be replaced")
 print(("Hindernis bei 80 km/h: hält mit %d Units Abstand"):format(gap))
 wall:Remove()
+for _, b in ipairs(barrier) do b:Remove() end
 
 Start(8, 50)
 Step(120)
@@ -604,7 +618,7 @@ Step(0.3)
 assert(victim.valid, "a parked car must not kill")
 racer.pos, racer.v = victim.pos + Vec(0, -80, 0), 600
 Step(0.22)
-assert(victim.ragdoll and not T.Walkers[victim] and #kills > 0 and kills[1][3] == ply and victim.ragdoll.Damage == 50, "a fast car must run a pedestrian over")
+assert(victim.ragdoll and not T.Walkers[victim] and #kills == 0 and victim.ragdoll.Damage == 50, "a fast car must run a pedestrian over without a paid NPC kill")
 racer:Remove()
 print("Fußgänger: weichen aus, fliehen vor Schüssen, werden überfahren")
 
@@ -735,4 +749,172 @@ assert(Count(T.Nodes) == 0)
 Synced(T)
 Step(1)
 assert(Count(T.Cars) == 0)
+
+local function Road(...)
+    tool.walk = 0
+    for _, p in ipairs({ ... }) do assert(tool:LeftClick({ HitPos = p })) end
+    ply:SetNWInt("hl2_traffic_last", 0)
+end
+local function Path(...)
+    tool.walk = 1
+    for _, p in ipairs({ ... }) do assert(tool:LeftClick({ HitPos = p })) end
+    ply:SetNWInt("hl2_traffic_last", 0)
+end
+local function Fresh(max)
+    commands.hl2_traffic_stop(ply)
+    for w in pairs(entities) do if w ~= ply then w:Remove() end end
+    T.Config.max, T.Config.speed, T.Config.tune, T.Config.cars = max, 50, {}, {}
+    commands.hl2_traffic_start(ply)
+end
+local function Overlap(a, b)
+    for x = -40, 40, 40 do for y = -100, 100, 25 do
+        local rel = b:WorldToLocal(a.pos + a:GetForward() * x + a:Heading() * y)
+        if math.abs(rel.x) < 40 and math.abs(rel.y) < 100 then return true end
+    end end
+end
+
+world.height = function(p) return math.abs(p.y) > 130 and math.abs(p.y) < 700 and 8 or 0 end
+Road(corners[1], corners[2], corners[3], corners[4], corners[1])
+Path(Vec(1500, -500, 8), Vec(1500, -200, 8), Vec(1500, 60, 0), Vec(1500, 500, 8))
+Path(Vec(200, -300, 8), Vec(2800, -290, 8))
+Step(1)
+local zebra = T.Crossings[1]
+assert(#T.Crossings == 1 and zebra.hi - zebra.lo == 288 and math.abs(zebra.mid.y) < 1 and #world.cl.HL2Traffic.Crossings == 1, "a footpath across a road must become a crosswalk from curb to curb")
+world.cl.quads = 0
+world.cl.hooks.PostDrawOpaqueRenderables()
+assert(world.cl.quads == 6)
+T.Config.walkers, T.Config.walkSpeed = 8, 7
+Fresh(5)
+local crossed, held, waited, lost, seen = 0, 0, 0, 0, {}
+Step(400, function()
+    for w in pairs(T.Walkers) do
+        local on = w.valid and math.abs(w.pos.y) < 100
+        if on and not seen[w] then crossed = crossed + 1 end
+        if w.valid and w.Hold > now then held = held + 0.02 end
+        seen[w] = on
+        assert(not w.ragdoll, "a pedestrian was hit on the crosswalk")
+    end
+    for c, state in pairs(T.Cars) do
+        local dist = 1500 - c.pos.x
+        if c.valid and math.abs(c.pos.y) < 150 and dist > 100 and dist < 350 and c.v < 5 then waited = waited + 0.02 end
+        if not c.valid and not c.counted then c.counted, lost = true, lost + 1 end
+    end
+end)
+assert(crossed > 15 and held > 3 and waited > 10 and lost == 0, ("crosswalk: %d crossed, %d held, %d waited, %d lost"):format(crossed, held, waited, lost))
+print(("Zebrastreifen: %d Übergänge, keiner angefahren, Autos warten %d s, Fußgänger %d s"):format(crossed, waited, held))
+
+T.Config.walkers = 0
+Fresh(1)
+Step(4)
+local function Ahead(x)
+    car = next(T.Cars)
+    car.pos, car.yaw, car.v = Vec(x, 0, 0), -90, 400
+    local state = T.Cars[car]
+    state.prev, state.from, state.node, state.after, state.shift, state.wait, state.moved = 4, 1, 2, 3, 0, 0, now
+    state.pulled, state.around = nil, nil
+    return state
+end
+Ahead(700)
+ply.pos = Vec(1500, 0, 0)
+Step(25)
+assert(car.valid and car.v < 1 and car.pos.x > 1150 and car.pos.x < 1400, "cars must stop for a player on the crosswalk and stay")
+ply.pos = Vec(1500, 1500, 0)
+Step(3)
+assert(car.v > 100, "cars must go on once the crosswalk is free")
+
+local function Emergency(pos, yaw)
+    local e = Entity("car", pos)
+    e.manual, e.yaw, e.on = true, yaw, true
+    e.GetEMSEnabled = function() return e.on end
+    return e
+end
+for _, on in ipairs({ true, false }) do
+    Ahead(300)
+    local rescue, side, slowest, touched = Emergency(Vec(-1500, 0, 0), -90), 0, 1e9, false
+    rescue.on, rescue.v = on, 700
+    Step(6, function()
+        rescue.pos = rescue.pos + Vec(rescue.v * 0.02, 0, 0)
+        if car.pos.x < 2500 then side, slowest = math.max(side, -car.pos.y), math.min(slowest, car.v) end
+        touched = touched or Overlap(rescue, car)
+    end)
+    if on then
+        assert(side > 80 and slowest < 5 and not touched, "cars must pull over for a siren")
+        rescue:Remove()
+        Step(4)
+        assert(car.valid and car.v > 100 and car.pos.y > -40, "cars must return to the lane")
+    else
+        assert(side < 40 and slowest > 100, "no siren, no reaction")
+        rescue:Remove()
+    end
+end
+
+Ahead(300)
+local police = Emergency(Vec(-600, 0, 0), -90)
+police.v = 600
+Step(30, function()
+    if police.pos.x > car.pos.x - 330 then police.v = 0 end
+    police.pos = police.pos + Vec(police.v * 0.02, 0, 0)
+end)
+assert(car.valid and car.v < 1 and police.v == 0, "a stopped car must stay while the siren is behind it")
+police.on = false
+Step(5)
+assert(car.v > 100, "the car may go when the siren is off")
+police:Remove()
+
+for _, yaw in ipairs({ -90, 0 }) do
+    Ahead(300)
+    local scene, touched = Emergency(Vec(1100, 0, 0), yaw), false
+    Step(14, function() touched = touched or Overlap(scene, car) end)
+    assert(car.valid and not touched and (car.pos.x > 1500 or car.pos.y > 500), "cars must drive around an emergency scene")
+    Ahead(300)
+    local walls = {}
+    for _, y in ipairs({ -240, -120, 120, 240 }) do walls[#walls + 1] = Entity("prop", Vec(1100, y, 0)) end
+    Step(25)
+    assert(car.valid and car.v < 1 and car.pos.x < 1000, "cars must queue at a blocked emergency scene")
+    for _, w in ipairs(walls) do w:Remove() end
+    scene:Remove()
+end
+
+Ahead(300)
+local crossing, nearest = Emergency(Vec(1400, -2200, 0), 0), 1e9
+crossing.v = 700
+Step(5, function()
+    crossing.pos = crossing.pos + Vec(0, 14, 0)
+    nearest = math.min(nearest, crossing.pos:Distance(car.pos))
+end)
+assert(nearest > 230, "cars must let a crossing siren pass")
+crossing:Remove()
+Step(3)
+assert(car.valid and car.v > 100)
+
+local function Photon(mode) return function() return { valid = true, GetChannelMode = function(_, channel) return channel == "Emergency.Warning" and mode or "OFF" end } end end
+local function Is(value) return function() return value end end
+for _, case in ipairs({
+    { { GetEMSEnabled = Is(true) }, { GetEMSEnabled = Is(false) } },
+    { { GetSirenMode = Is(0) }, { GetSirenMode = Is(-1) } },
+    { { GetSirenState = Is(1) }, { GetSirenState = Is(0) } },
+    { { SirenIsOn = true }, { SirenIsOn = false } },
+    { { VC_getELSLightsOn = Is(true) }, { VC_getELSLightsOn = Is(false) } },
+    { { VC_getELSSoundOn = Is(true) }, { VC_getELSSoundOn = Is(false) } },
+    { { VC_getELSLightsOn = Is(false), GetPhotonController = Photon("MODE3") }, { GetPhotonController = Photon("OFF") } },
+    { { IsEMV = Is(true), ELS_Siren = Is(false), ELS_Lights = Is(true) }, { IsEMV = Is(false), ELS_Siren = Is(true) } }
+}) do assert(T.Siren(case[1]) and not T.Siren(case[2])) end
+local seat = Entity("car", Vec(1500, 1500, 0))
+seat.parent = Emergency(Vec(1500, 1500, 0), 0)
+seat.manual, ply.veh = true, seat
+commands.hl2_traffic_siren(ply)
+assert(ply.chat[#ply.chat]:find("Blaulicht erkannt") and car.valid)
+ply.veh = nil
+seat.parent:Remove()
+seat:Remove()
+print("Einsatzfahrzeuge: Platz machen, Kontrolle, Einsatzstelle, Kreuzung und alle Blaulicht-Systeme geprüft")
+
+Raw("people", { stripes = false })
+assert(world.cl.HL2Traffic.Stripes == false)
+Raw("general", { siren = 0 })
+Ahead(300)
+local ignored = Emergency(Vec(-900, 0, 0), -90)
+ignored.v = 700
+Step(2, function() ignored.pos = ignored.pos + Vec(14, 0, 0) end)
+assert(not T.Cars[car].pulled, "range 0 must switch the detection off")
 print("Alles ok")
